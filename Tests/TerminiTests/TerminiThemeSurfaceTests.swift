@@ -1,5 +1,8 @@
 #if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 import XCTest
 @testable import Termini
@@ -8,21 +11,45 @@ import XCTest
 /// queries, the way a program running in it would.
 @MainActor
 final class TerminiThemeSurfaceTests: XCTestCase {
+    #if os(macOS)
     private var window: NSWindow?
+    #else
+    private var window: UIWindow?
+    #endif
 
     override func tearDown() async throws {
         await MainActor.run {
+            #if os(macOS)
             window?.orderOut(nil)
+            #else
+            window?.isHidden = true
+            #endif
             window = nil
         }
     }
 
     func testThemeColorsSurviveColorResets() throws {
-        _ = NSApplication.shared
         let controller = TerminiTerminalController()
         var replies = ""
         controller.onTransportWrite = { replies += String(decoding: $0, as: UTF8.self) }
+        mount(controller)
 
+        let query = "\u{1B}]10;?\u{07}\u{1B}]11;?\u{07}\u{1B}]4;1;?\u{07}"
+
+        controller.processRemoteOutput(Data(query.utf8))
+        try waitForReplies(count: 3) { replies }
+        assertThemeColors(in: replies, "before the reset")
+
+        replies = ""
+        let reset = "\u{1B}]104\u{07}\u{1B}]110\u{07}\u{1B}]111\u{07}"
+        controller.processRemoteOutput(Data((reset + query).utf8))
+        try waitForReplies(count: 3) { replies }
+        assertThemeColors(in: replies, "after the reset")
+    }
+
+    private func mount(_ controller: TerminiTerminalController) {
+        #if os(macOS)
+        _ = NSApplication.shared
         // Borderless and far off screen: the surface needs a window, the
         // person running the tests does not need to see it.
         let window = NSWindow(
@@ -37,19 +64,21 @@ final class TerminiThemeSurfaceTests: XCTestCase {
                 appearance: .init(theme: .fixture)
             )
         )
+        #else
+        let host = UIHostingController(
+            rootView: TerminiTerminalView(
+                controller: controller,
+                showsSystemKeyboard: false,
+                appearance: .init(theme: .fixture)
+            )
+        )
+        host.view.frame = CGRect(x: 0, y: 0, width: 320, height: 240)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        #endif
         self.window = window
-
-        let query = "\u{1B}]10;?\u{07}\u{1B}]11;?\u{07}\u{1B}]4;1;?\u{07}"
-
-        controller.processRemoteOutput(Data(query.utf8))
-        try waitForReplies(count: 3) { replies }
-        assertThemeColors(in: replies, "before the reset")
-
-        replies = ""
-        let reset = "\u{1B}]104\u{07}\u{1B}]110\u{07}\u{1B}]111\u{07}"
-        controller.processRemoteOutput(Data((reset + query).utf8))
-        try waitForReplies(count: 3) { replies }
-        assertThemeColors(in: replies, "after the reset")
     }
 
     private func assertThemeColors(in replies: String, _ when: String) {
@@ -68,4 +97,3 @@ final class TerminiThemeSurfaceTests: XCTestCase {
         XCTFail("Timed out waiting for \(count) color replies, got \(replies().debugDescription)")
     }
 }
-#endif
