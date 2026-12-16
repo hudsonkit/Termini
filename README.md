@@ -122,17 +122,22 @@ scheme (see [Environment variables](#environment-variables)).
 
 ## Pick your products
 
-Termini ships three SwiftPM products. Depend on the minimum your app shape needs:
+Termini ships four SwiftPM libraries. Depend on the minimum your app shape needs:
 
 | Your app | Depend on | Transport |
 |---|---|---|
 | **macOS, local shell** | `Termini` | Local PTY via `TerminiLocalPTYWorkspace` |
 | **macOS, remote shell** | `Termini` + `TerminiSSH` | SSH via `TerminiSSHWorkspace` |
 | **iOS** | `Termini` + `TerminiSSH` | SSH only (iOS blocks local PTY) |
+| **macOS, terminal in its own process** | `TerminiWorker` | Local PTY inside the embedded worker |
 
 `Termini` holds the renderer, controller, appearance model, and the macOS local-PTY
 transport — it depends on `GhosttyKit` only. `TerminiSSH` is the **only** product that
 pulls in SwiftNIO / NIOSSH, so macOS-direct apps stay lean by skipping it.
+`TerminiWorker` is the host side of an out-of-process terminal: Ghostty, the PTY and
+rendering run in an XPC service inside your app, and frames come back as IOSurfaces.
+The library links nothing from Ghostty; the worker is built by
+[`Tools/TerminiWorker`](Tools/TerminiWorker/README.md).
 
 ## How the pieces fit
 
@@ -161,10 +166,13 @@ your own). For most apps you only touch the Workspace and the View.
 Sources/
   Termini/        Renderer, controller, appearance, macOS local PTY
   TerminiSSH/     SSH session, host-key handling, SSH workspace
+  TerminiWorker/  Host side of the out-of-process worker
+Tools/
+  TerminiWorker/  The worker (XPC service) and its build script
 Examples/
   TerminiDemo/    macOS demo app (swift run TerminiDemo)
   TerminiIOSDemo/ iOS demo app (xcodegen + Xcode)
-Tests/            XCTest suites for both products
+Tests/            XCTest suites for the libraries
 scripts/          GhosttyKit build / install / packaging helpers
 vendor/           Local GhosttyKit override drop point (gitignored framework)
 patches/          Ghostty patches for the embedding APIs

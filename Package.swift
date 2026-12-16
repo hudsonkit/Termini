@@ -69,6 +69,10 @@ let package = Package(
             name: "TerminiSSH",
             targets: ["TerminiSSH"]
         ),
+        .library(
+            name: "TerminiWorker",
+            targets: ["TerminiWorker"]
+        ),
         .executable(
             name: "TerminiDemo",
             targets: ["TerminiDemo"]
@@ -97,6 +101,11 @@ let package = Package(
                 .product(name: "NIOTransportServices", package: "swift-nio-transport-services")
             ]
         ),
+        // Host side of the out-of-process worker in Tools/TerminiWorker. It does
+        // not link GhosttyKit: the worker does, and it is built by its own script.
+        .target(
+            name: "TerminiWorker"
+        ),
         .executableTarget(
             name: "TerminiDemo",
             dependencies: ["Termini"],
@@ -105,6 +114,10 @@ let package = Package(
         .testTarget(
             name: "TerminiTests",
             dependencies: ["Termini"]
+        ),
+        .testTarget(
+            name: "TerminiWorkerTests",
+            dependencies: ["TerminiWorker"]
         ),
         .testTarget(
             name: "TerminiSSHTests",
