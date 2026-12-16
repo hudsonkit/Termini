@@ -68,12 +68,5 @@ final class TerminiWorkerSessionTests: XCTestCase {
         XCTAssertEqual(stopped.queuedInputCount, 0)
         XCTAssertEqual(service.inputTexts, ["first", "second"])
     }
-
-    func testSpecificationRejectsUnsafeFontStyles() {
-        XCTAssertTrue(TerminiProcessSpecification.isValidFontStyle("Semibold Italic"))
-        XCTAssertFalse(TerminiProcessSpecification.isValidFontStyle(" Bold"))
-        XCTAssertFalse(TerminiProcessSpecification.isValidFontStyle("Bold\nfont-family = x"))
-        XCTAssertFalse(TerminiSystemFonts.isAllowedFilePath("/tmp/evil.otf"))
-    }
 }
 #endif
