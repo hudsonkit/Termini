@@ -7,7 +7,7 @@ struct ContentView: View {
         connection: .init(startupCommand: "tmux new -A -s termbridgekit")
     )
     @State private var terminalAppearance = TerminiTerminalAppearance(
-        theme: .jadeNight,
+        theme: .demo,
         fontSize: 11.5
     )
     @State private var didBootstrap = false
@@ -339,4 +339,24 @@ private struct GuideItemLabelStyle: LabelStyle {
                 .font(.subheadline)
         }
     }
+}
+
+/// Termini applies themes; it ships none. This one is sample data.
+private extension TerminiTerminalTheme {
+    static let demo = TerminiTerminalTheme(
+        id: "jade-night",
+        name: "Jade Night",
+        colorScheme: .dark,
+        background: .init(hex: 0x071A1F),
+        foreground: .init(hex: 0xDCF7F3),
+        cursor: .init(hex: 0x6CE5B1),
+        selectionBackground: .init(hex: 0x124D5F),
+        selectionForeground: .init(hex: 0xF2FFFD),
+        ansiPalette: [
+            .init(hex: 0x10282E), .init(hex: 0xF07178), .init(hex: 0x6CE5B1), .init(hex: 0xF6C177),
+            .init(hex: 0x5BC0EB), .init(hex: 0xC792EA), .init(hex: 0x4FD1C5), .init(hex: 0xC7ECE5),
+            .init(hex: 0x35535A), .init(hex: 0xFF9EAA), .init(hex: 0x9CF3CB), .init(hex: 0xFFD7A5),
+            .init(hex: 0x8ED8F8), .init(hex: 0xE0B8FF), .init(hex: 0x8AE8DD), .init(hex: 0xF7FFFE)
+        ]
+    )
 }

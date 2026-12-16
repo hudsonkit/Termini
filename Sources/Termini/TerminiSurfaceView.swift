@@ -593,25 +593,25 @@ public final class SurfaceContainerView: NSView {
         guard let surface else { return }
         var canCommitAppearanceState = true
 
-        if force || lastAppliedAppearance.theme != terminalAppearance.theme {
-            if let theme = terminalAppearance.theme {
-                ghostty_surface_set_color_scheme(surface, theme.ghosttyColorScheme)
-                processRemoteOutput(Data(theme.applyEscapeSequence.utf8))
-            } else if lastAppliedAppearance.theme != nil {
-                ghostty_surface_set_color_scheme(surface, ambientGhosttyColorScheme)
-                processRemoteOutput(Data(TerminiTerminalTheme.resetEscapeSequence.utf8))
-            } else if force {
-                ghostty_surface_set_color_scheme(surface, ambientGhosttyColorScheme)
-            }
+        let themeChanged = lastAppliedAppearance.theme != terminalAppearance.theme
+        if force || themeChanged {
+            ghostty_surface_set_color_scheme(
+                surface,
+                terminalAppearance.theme?.ghosttyColorScheme ?? ambientGhosttyColorScheme
+            )
         }
 
         let fontSizeChanged = lastAppliedAppearance.fontSize != terminalAppearance.fontSize
         let fontFamilyChanged = lastAppliedAppearance.fontFamily != terminalAppearance.fontFamily
-        let shouldApplyFontConfig = fontSizeChanged
+        let extraConfigFilePathsChanged = lastAppliedAppearance.extraConfigFilePaths
+            != terminalAppearance.extraConfigFilePaths
+        let shouldApplyConfig = themeChanged
+            || fontSizeChanged
             || fontFamilyChanged
-            || (force && terminalAppearance.hasRuntimeFontOverride)
+            || extraConfigFilePathsChanged
+            || (force && terminalAppearance.hasConfigOverride)
 
-        if shouldApplyFontConfig {
+        if shouldApplyConfig {
             guard let config = runtime.makeSurfaceConfig(for: terminalAppearance) else {
                 canCommitAppearanceState = false
                 return
@@ -963,8 +963,7 @@ public final class SurfaceContainerView: NSView {
     }
 
     private func bringToFrontAndFocus() {
-        // Make sure the app and window are active before requesting first responder.
-        NSApp.activate(ignoringOtherApps: true)
+        // Make the window key, but leave app activation to the host.
         window?.makeKeyAndOrderFront(nil)
         window?.acceptsMouseMovedEvents = true
         // Defer to next runloop to ensure the window is ready.

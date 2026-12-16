@@ -19,12 +19,11 @@ final class TerminiRuntime: ObservableObject {
     private var hasPendingWakeupTick = false
     private let debugInputLogging = ProcessInfo.processInfo.environment["TERMBRIDGEKIT_DEBUG_INPUT"] == "1"
 
+    // Termini is a library: it never changes the host app's activation
+    // policy or brings the app forward. Executables that need a regular app
+    // (the demo, `swift run`) do that themselves.
     private init() {
         #if canImport(AppKit)
-        // SPM executables default to `.prohibited`, which blocks keyboard focus.
-        if NSApp.activationPolicy() != .regular {
-            NSApp.setActivationPolicy(.regular)
-        }
         if debugInputLogging {
             NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
                 NSLog("[TerminiRuntime] global monitor saw \(event.type == .keyDown ? "down" : "up") keyCode=\(event.keyCode) mods=0x\(String(event.modifierFlags.rawValue, radix: 16)) windowKey=\(event.window?.isKeyWindow == true) appActive=\(NSApp.isActive)")
@@ -114,11 +113,6 @@ final class TerminiRuntime: ObservableObject {
 
         // Kick off a gentle tick loop so background work proceeds.
         startTickLoop()
-
-        #if canImport(AppKit)
-        // Bring our app forward so keystrokes go to the window when launched via `swift run`.
-        NSApp.activate(ignoringOtherApps: true)
-        #endif
         observeAppFocus()
     }
 

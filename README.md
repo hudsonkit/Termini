@@ -51,7 +51,7 @@ demos, and go deeper.
 - 🖥️ **A terminal as a SwiftUI `View`** — `TerminiTerminalView(controller:)`, drop it anywhere.
 - 🐚 **Local shell on macOS** — `TerminiLocalPTYWorkspace` runs a `forkpty`-backed login shell.
 - 🔌 **SSH on macOS + iOS** — `TerminiSSHWorkspace` over SwiftNIO/NIOSSH, with trust-on-first-use host keys.
-- 🎨 **Themes & fonts** — `TerminiTerminalAppearance` for reusable color/font profiles.
+- 🎨 **Themes & fonts** — `TerminiTerminalAppearance` applies the colors and fonts you give it through Ghostty's config. Termini ships no themes; the host app defines them.
 - 📋 **System clipboard writes on macOS** — OSC 52 writes text when the Ghostty policy allows it.
 - 🔗 **Clickable links** — open detected URLs and OSC 8 hyperlinks with the platform's default app.
 - 🧩 **Bring-your-own transport** — wire `TerminiTerminalController` to any byte stream you like.
@@ -122,17 +122,22 @@ scheme (see [Environment variables](#environment-variables)).
 
 ## Pick your products
 
-Termini ships three SwiftPM products. Depend on the minimum your app shape needs:
+Termini ships four SwiftPM libraries. Depend on the minimum your app shape needs:
 
 | Your app | Depend on | Transport |
 |---|---|---|
 | **macOS, local shell** | `Termini` | Local PTY via `TerminiLocalPTYWorkspace` |
 | **macOS, remote shell** | `Termini` + `TerminiSSH` | SSH via `TerminiSSHWorkspace` |
 | **iOS** | `Termini` + `TerminiSSH` | SSH only (iOS blocks local PTY) |
+| **macOS, terminal in its own process** | `TerminiWorker` | Local PTY inside the embedded worker |
 
 `Termini` holds the renderer, controller, appearance model, and the macOS local-PTY
 transport — it depends on `GhosttyKit` only. `TerminiSSH` is the **only** product that
 pulls in SwiftNIO / NIOSSH, so macOS-direct apps stay lean by skipping it.
+`TerminiWorker` is the host side of an out-of-process terminal: Ghostty, the PTY and
+rendering run in an XPC service inside your app, and frames come back as IOSurfaces.
+The library links nothing from Ghostty; the worker is built by
+[`Tools/TerminiWorker`](Tools/TerminiWorker/README.md).
 
 ## How the pieces fit
 
@@ -161,10 +166,13 @@ your own). For most apps you only touch the Workspace and the View.
 Sources/
   Termini/        Renderer, controller, appearance, macOS local PTY
   TerminiSSH/     SSH session, host-key handling, SSH workspace
+  TerminiWorker/  Host side of the out-of-process worker
+Tools/
+  TerminiWorker/  The worker (XPC service) and its build script
 Examples/
   TerminiDemo/    macOS demo app (swift run TerminiDemo)
   TerminiIOSDemo/ iOS demo app (xcodegen + Xcode)
-Tests/            XCTest suites for both products
+Tests/            XCTest suites for the libraries
 scripts/          GhosttyKit build / install / packaging helpers
 vendor/           Local GhosttyKit override drop point (gitignored framework)
 patches/          Ghostty patches for the embedding APIs
@@ -188,11 +196,22 @@ TerminiTerminalView(
 )
 ```
 
-…or build a reusable theme/font profile:
+…or pass a theme and fonts. Termini ships no themes: the host defines the
+colors, and Termini loads them into Ghostty's config, so a program that resets
+its colors returns to your theme.
 
 ```swift
+let theme = TerminiTerminalTheme(
+    id: "my-theme",
+    name: "My Theme",
+    colorScheme: .dark,
+    background: .init(hex: 0x0D1321),
+    foreground: .init(hex: 0xE6EDF7),
+    cursor: .init(hex: 0xFF8A5B),
+    ansiPalette: myPalette // 16 colors
+)
 let appearance = TerminiTerminalAppearance(
-    theme: .midnightBloom,
+    theme: theme,
     fontSize: 13,
     fontFamily: "SF Mono"
 )
