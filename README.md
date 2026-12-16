@@ -1,32 +1,18 @@
-<p align="center">
-  <img src=".github/assets/readme-hero.svg" alt="Termini: Ghostty's terminal engine for macOS and iOS apps" width="100%" />
-</p>
+# Termini
 
-<p align="center">
-  <strong>Put Ghostty's terminal in your SwiftUI app, and keep the byte stream in your own code.</strong><br />
-  A Swift package around libghostty for macOS and iOS: a local shell, SSH, or a transport you write.
-</p>
+Termini puts Ghostty's terminal in your SwiftUI app on macOS and iOS, and keeps
+the byte stream in your own code.
 
-<p align="center">
-  <a href="#platforms-and-requirements"><img alt="Platforms: macOS 14 and iOS 17" src="https://img.shields.io/badge/platforms-macOS_14_%7C_iOS_17-ff8a5b?style=flat-square&labelColor=0d1321" /></a>
-  <a href="#install"><img alt="Swift Package Manager" src="https://img.shields.io/badge/SwiftPM-compatible-e6edf7?style=flat-square&labelColor=0d1321" /></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-e6edf7?style=flat-square&labelColor=0d1321" /></a>
-</p>
+```swift
+.package(url: "https://github.com/arach/Termini.git", from: "0.2.0")
+```
 
-<p align="center">
-  <a href="#install">Install</a> ·
-  <a href="#embed-a-terminal">Embed a terminal</a> ·
-  <a href="#how-termini-works">How it works</a> ·
-  <a href="#ssh">SSH</a> ·
-  <a href="docs/building-ghosttykit.md">Build GhosttyKit</a>
-</p>
+Then add the `Termini` product, and `TerminiSSH` if you need SSH. See
+[Install](#install).
 
----
-
-Termini is a Swift package that wraps libghostty, the engine of the
-[Ghostty](https://ghostty.org) terminal, for macOS and iOS apps. Ghostty parses
-the terminal stream and renders it with Metal, with true color and font
-ligatures. Termini puts that surface in a SwiftUI view.
+Termini wraps libghostty, the engine of the [Ghostty](https://ghostty.org)
+terminal. Ghostty parses the terminal stream and renders it with Metal, with
+true color and font ligatures. Termini puts that surface in a SwiftUI view.
 
 Termini runs Ghostty without a child process. Your app supplies the bytes that
 the terminal shows, and your app receives the bytes that the user types. Because
