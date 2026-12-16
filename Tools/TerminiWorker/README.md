@@ -18,10 +18,21 @@ TERMINI_GHOSTTY_BUILD_PROVENANCE=/path/provenance.json \
 bun Tools/TerminiWorker/build.ts OUTPUT HOST_IDENTIFIER HOST_TEAM
 ```
 
-The worker needs a GhosttyKit built with frame export
-(`patches/ghostty/0.1.6/ghostty-terminal-frame-export.patch`). The release that
-SwiftPM downloads for the `Termini` library does not include it yet, so the
-worker is built by this script rather than by SwiftPM.
+The worker uses Ghostty's frame export, which
+[`patches/ghostty/0.2.0/ghostty-86836ac85-embedding.patch`](../../patches/ghostty/0.2.0/ghostty-86836ac85-embedding.patch)
+adds (see [`FRAME-EXPORT.md`](../../patches/ghostty/0.2.0/FRAME-EXPORT.md)).
+The `ghosttykit-0.2.0` release that SwiftPM downloads includes frame export in
+every slice.
+
+This script builds the worker, not SwiftPM. The worker is an XPC service that
+links the engine statically, and its `Info.plist` names the host it accepts.
+`TERMINI_GHOSTTY_XCFRAMEWORK` must be a native build with one `macos-arm64` or
+`macos-x86_64` slice (`scripts/build-ghosttykit.sh --xcframework-target
+native`). `TERMINI_GHOSTTY_BUILD_PROVENANCE` must be a `provenance.json` with
+`"status": "PASS"` and the library's SHA-256, such as
+`scripts/validate-ghostty-toolchain.sh` writes. The release framework has one
+universal `macos-arm64_x86_64` slice and no provenance file, so the builder does
+not take it.
 
 The compiler and SDK follow the selected Xcode toolchain through `xcrun`;
 `TERMINI_MACOS_SDK` can select an older validated SDK without raising the
