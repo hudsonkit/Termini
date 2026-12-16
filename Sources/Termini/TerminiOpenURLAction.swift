@@ -31,13 +31,12 @@ enum TerminiOpenURLAction {
     }
 
     static func url(from action: ghostty_action_open_url_s) -> URL? {
-        guard let bytes = action.url,
-              action.len > 0,
+        guard action.len > 0,
               action.len <= UInt(Int.max) else {
             return nil
         }
 
-        let data = Data(bytes: bytes, count: Int(action.len))
+        let data = Data(bytes: action.url, count: Int(action.len))
         guard let value = String(data: data, encoding: .utf8), !value.isEmpty else {
             return nil
         }

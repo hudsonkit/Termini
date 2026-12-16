@@ -1,24 +1,24 @@
 diff --git a/include/ghostty.h b/include/ghostty.h
-index 72bbb57a8..dbd13cfef 100644
+index 439195c75..a875f2d28 100644
 --- a/include/ghostty.h
 +++ b/include/ghostty.h
-@@ -1011,6 +1011,7 @@ typedef void (*ghostty_runtime_write_clipboard_cb)(void*,
+@@ -1111,6 +1111,7 @@ typedef void (*ghostty_runtime_write_clipboard_cb)(void* GHOSTTY_NULLABLE,
                                                     const ghostty_clipboard_content_s*,
                                                     size_t,
                                                     bool);
-+typedef void (*ghostty_runtime_write_to_host_cb)(void*, const uint8_t*, size_t);
- typedef void (*ghostty_runtime_close_surface_cb)(void*, bool);
++typedef void (*ghostty_runtime_write_to_host_cb)(void* GHOSTTY_NULLABLE, const uint8_t*, size_t);
+ typedef void (*ghostty_runtime_close_surface_cb)(void* GHOSTTY_NULLABLE, bool);
  typedef bool (*ghostty_runtime_action_cb)(ghostty_app_t,
                                            ghostty_target_s,
-@@ -1024,6 +1025,7 @@ typedef struct {
+@@ -1124,6 +1125,7 @@ typedef struct {
    ghostty_runtime_read_clipboard_cb read_clipboard_cb;
    ghostty_runtime_confirm_read_clipboard_cb confirm_read_clipboard_cb;
    ghostty_runtime_write_clipboard_cb write_clipboard_cb;
-+  ghostty_runtime_write_to_host_cb write_to_host_cb;
-   ghostty_runtime_close_surface_cb close_surface_cb;
++  ghostty_runtime_write_to_host_cb GHOSTTY_NULLABLE write_to_host_cb;
+   ghostty_runtime_close_surface_cb GHOSTTY_NULLABLE close_surface_cb;
  } ghostty_runtime_config_s;
  
-@@ -1075,6 +1077,12 @@ GHOSTTY_API void ghostty_config_load_file(ghostty_config_t, const char*);
+@@ -1176,6 +1178,12 @@ GHOSTTY_API void ghostty_config_load_file(ghostty_config_t, const char*);
  GHOSTTY_API void ghostty_config_load_default_files(ghostty_config_t);
  GHOSTTY_API void ghostty_config_load_recursive_files(ghostty_config_t);
  GHOSTTY_API void ghostty_config_finalize(ghostty_config_t);
@@ -31,21 +31,50 @@ index 72bbb57a8..dbd13cfef 100644
  GHOSTTY_API bool ghostty_config_get(ghostty_config_t, void*, const char*, uintptr_t);
  GHOSTTY_API ghostty_input_trigger_s ghostty_config_trigger(ghostty_config_t,
                                                                const char*,
-@@ -1127,6 +1135,7 @@ GHOSTTY_API bool ghostty_surface_key_is_binding(ghostty_surface_t,
-                                                    ghostty_input_key_s,
-                                                    ghostty_binding_flags_e*);
+@@ -1203,6 +1211,28 @@ GHOSTTY_API ghostty_surface_config_s ghostty_surface_config_new();
+ 
+ GHOSTTY_API ghostty_surface_t GHOSTTY_NULLABLE ghostty_surface_new(ghostty_app_t,
+                                                      const ghostty_surface_config_s*);
++// Experimental macOS offscreen export constructor. Existing surface config ABI
++// is unchanged. The NSView is a geometry/platform anchor; no window is required.
++// encode_cb runs on a renderer thread after render encoders end, before commit.
++// texture and command_buffer are borrowed id<MTLTexture>/id<MTLCommandBuffer>.
++// Encode a GPU copy to an owned, bounded IOSurface pool and publish that buffer
++// only from a successful command completion handler. Never block, commit/wait,
++// call surface APIs, or modify the source texture from this callback. Skip the
++// copy when no frame credit is available. userdata must outlive surface_free.
++typedef struct {
++  void* userdata;
++  void (*encode_cb)(void* userdata, void* texture, void* command_buffer);
++  // Optional fast check before GPU encoding. Return false when the owned pool
++  // has no credit. Preserve dirty state until request_frame_export is called.
++  bool (*has_credit_cb)(void* userdata);
++} ghostty_frame_export_s;
++GHOSTTY_API ghostty_surface_t ghostty_surface_new_with_frame_export(
++    ghostty_app_t, const ghostty_surface_config_s*, const ghostty_frame_export_s*);
++
++// Call on the engine app thread after export credit returns. Schedules a
++// current-state frame even if the terminal became idle while exports were full.
++GHOSTTY_API void ghostty_surface_request_frame_export(ghostty_surface_t);
++
+ GHOSTTY_API void ghostty_surface_free(ghostty_surface_t);
+ GHOSTTY_API void* GHOSTTY_NULLABLE ghostty_surface_userdata(ghostty_surface_t);
+ GHOSTTY_API ghostty_app_t ghostty_surface_app(ghostty_surface_t);
+@@ -1229,6 +1259,7 @@ GHOSTTY_API bool ghostty_surface_key_is_binding(ghostty_surface_t,
+                                                    ghostty_binding_flags_e* GHOSTTY_NULLABLE);
  GHOSTTY_API void ghostty_surface_text(ghostty_surface_t, const char*, uintptr_t);
+ GHOSTTY_API void ghostty_surface_paste_text(ghostty_surface_t, const char*, uintptr_t);
 +GHOSTTY_API void ghostty_surface_process_output(ghostty_surface_t, const char*, uintptr_t);
- GHOSTTY_API void ghostty_surface_preedit(ghostty_surface_t, const char*, uintptr_t);
+ GHOSTTY_API void ghostty_surface_preedit(ghostty_surface_t, const char* GHOSTTY_NULLABLE, uintptr_t);
  GHOSTTY_API bool ghostty_surface_mouse_captured(ghostty_surface_t);
  GHOSTTY_API bool ghostty_surface_mouse_button(ghostty_surface_t,
 diff --git a/src/Surface.zig b/src/Surface.zig
-index c56c9791c..722324fed 100644
+index 2f43102d8..ba2ed74d1 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
-@@ -645,21 +645,29 @@ pub fn init(
-             std.fmt.bufPrint(&buf, "0x{x:0>16}", .{self.id}) catch unreachable,
-         );
+@@ -684,21 +684,29 @@ pub fn init(
+             break :termio_env env;
+         };
  
 -        // Initialize our IO backend
 -        var io_exec = try termio.Exec.init(alloc, .{
@@ -56,20 +85,20 @@ index c56c9791c..722324fed 100644
 -            .shell_integration_features = config.@"shell-integration-features",
 -            .cursor_blink = config.@"cursor-style-blink",
 -            .working_directory = if (config.@"working-directory") |wd| wd.value() else null,
--            .resources_dir = global_state.resources_dir.host(),
+-            .resources_dir = global.resourcesDir().host(),
 -            .term = config.term,
 -            .rt_pre_exec_info = .init(config),
 -            .rt_post_fork_info = .init(config),
 -        });
 -        errdefer io_exec.deinit();
-+        const io_backend = io_backend: {
++        var io_backend: termio.Backend = io_backend: {
 +            if (comptime @hasDecl(apprt.runtime.Surface, "termioBackend")) {
 +                if (rt_surface.termioBackend()) |backend| {
 +                    break :io_backend backend;
 +                }
 +            }
 +
-+            var io_exec = try termio.Exec.init(alloc, .{
++            const io_exec = try termio.Exec.init(alloc, .{
 +                .command = command,
 +                .env = env,
 +                .env_override = config.env,
@@ -77,39 +106,39 @@ index c56c9791c..722324fed 100644
 +                .shell_integration_features = config.@"shell-integration-features",
 +                .cursor_blink = config.@"cursor-style-blink",
 +                .working_directory = if (config.@"working-directory") |wd| wd.value() else null,
-+                .resources_dir = global_state.resources_dir.host(),
++                .resources_dir = global.resourcesDir().host(),
 +                .term = config.term,
 +                .rt_pre_exec_info = .init(config),
 +                .rt_post_fork_info = .init(config),
 +            });
-+            errdefer io_exec.deinit();
-+            break :io_backend termio.Backend{ .exec = io_exec };
++            break :io_backend .{ .exec = io_exec };
 +        };
++        errdefer io_backend.deinit();
  
          // Initialize our IO mailbox
          var io_mailbox = try termio.Mailbox.initSPSC(alloc);
-@@ -669,7 +677,7 @@ pub fn init(
+@@ -712,7 +720,7 @@ pub fn init(
              .size = size,
              .full_config = config,
-             .config = try termio.Termio.DerivedConfig.init(alloc, config),
+             .config = io_config,
 -            .backend = .{ .exec = io_exec },
 +            .backend = io_backend,
              .mailbox = io_mailbox,
              .renderer_state = &self.renderer_state,
              .renderer_wakeup = render_thread.wakeup,
-@@ -1313,6 +1321,7 @@ fn childExitedAbnormally(
+@@ -1386,6 +1394,7 @@ fn childExitedAbnormally(
      // Build up our command for the error message
      const command = try std.mem.join(alloc, " ", switch (self.io.backend) {
          .exec => |*exec| exec.subprocess.args,
 +        .host => &[_][]const u8{"embedding host"},
      });
-     const runtime_str = try std.fmt.allocPrint(alloc, "{d} ms", .{info.runtime_ms});
+     const runtime_str = try alloc.print("{d} ms", .{info.runtime_ms});
  
 diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
-index 7310159cc..7fc979d03 100644
+index 75fb7c87b..1004b0c8a 100644
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
-@@ -21,6 +21,7 @@ const CoreSurface = @import("../Surface.zig");
+@@ -22,6 +22,7 @@ const CoreSurface = @import("../Surface.zig");
  const configpkg = @import("../config.zig");
  const Config = configpkg.Config;
  const String = @import("../main_c.zig").String;
@@ -117,7 +146,7 @@ index 7310159cc..7fc979d03 100644
  
  const log = std.log.scoped(.embedded_window);
  
-@@ -76,6 +77,9 @@ pub const App = struct {
+@@ -95,6 +96,9 @@ pub const App = struct {
              bool,
          ) callconv(.c) void,
  
@@ -127,7 +156,65 @@ index 7310159cc..7fc979d03 100644
          /// Close the current surface given by this function.
          close_surface: ?*const fn (SurfaceUD, bool) callconv(.c) void = null,
      };
-@@ -981,6 +985,15 @@ pub const Surface = struct {
+@@ -276,12 +280,16 @@ pub const App = struct {
+ 
+     /// Create a new surface for the app.
+     fn newSurface(self: *App, opts: Surface.Options) !*Surface {
++        return self.newSurfaceWithFrameExport(opts, null);
++    }
++
++    fn newSurfaceWithFrameExport(self: *App, opts: Surface.Options, frame_export: ?Surface.FrameExport) !*Surface {
+         // Grab a surface allocation because we're going to need it.
+         var surface = try self.core_app.alloc.create(Surface);
+         errdefer self.core_app.alloc.destroy(surface);
+ 
+         // Create the surface
+-        try surface.init(self, opts);
++        try surface.initWithFrameExport(self, opts, frame_export);
+         errdefer surface.deinit();
+ 
+         return surface;
+@@ -607,6 +615,15 @@ test "searchPermission uses effective credentials" {
+ }
+ 
+ pub const Surface = struct {
++    /// Experimental macOS export hook. The callback may append commands to the
++    /// borrowed command buffer but may not commit, wait, or retain the source
++    /// texture past GPU completion. It must never wait for external consumers.
++    pub const FrameExport = extern struct {
++        userdata: ?*anyopaque,
++        encode: *const fn (?*anyopaque, ?*anyopaque, ?*anyopaque) callconv(.c) void,
++        has_credit: ?*const fn (?*anyopaque) callconv(.c) bool,
++    };
++    frame_export: ?FrameExport = null,
+     app: *App,
+     platform: Platform,
+     userdata: ?*anyopaque = null,
+@@ -664,8 +681,13 @@ pub const Surface = struct {
+     };
+ 
+     pub fn init(self: *Surface, app: *App, opts: Options) !void {
++        return self.initWithFrameExport(app, opts, null);
++    }
++
++    fn initWithFrameExport(self: *Surface, app: *App, opts: Options, frame_export: ?FrameExport) !void {
+         self.* = .{
+             .app = app,
++            .frame_export = frame_export,
+             .platform = try .init(opts.platform_tag, opts.platform),
+             .userdata = opts.userdata,
+             .core_surface = undefined,
+@@ -684,6 +706,9 @@ pub const Surface = struct {
+         // Shallow copy the config so that we can modify it.
+         var config = try apprt.surface.newConfig(app.core_app, &app.config, opts.context);
+         defer config.deinit();
++        // Remote presentation uses the renderer's event/timer scheduling, not
++        // a display link tied to a local window. No fake visible window needed.
++        if (frame_export != null) config.@"window-vsync" = false;
+ 
+         // If we have a working directory from the options then we set it.
+         if (opts.working_directory) |c_wd| {
+@@ -1380,6 +1405,15 @@ pub const Surface = struct {
          return env;
      }
  
@@ -143,8 +230,39 @@ index 7310159cc..7fc979d03 100644
      /// The cursor position from the host directly is in screen coordinates but
      /// all our interface works in pixels.
      fn cursorPosToPixels(self: *const Surface, pos: apprt.CursorPos) !apprt.CursorPos {
-@@ -1823,6 +1836,15 @@ pub const CAPI = struct {
-         surface.textCallback(ptr[0..len]);
+@@ -1986,6 +2020,30 @@ pub const CAPI = struct {
+         };
+     }
+ 
++    /// Separate constructor keeps the existing surface configuration ABI intact.
++    export fn ghostty_surface_new_with_frame_export(
++        app: *App,
++        opts: *const apprt.Surface.Options,
++        frame_export: *const Surface.FrameExport,
++    ) ?*Surface {
++        if (comptime builtin.os.tag != .macos) return null;
++        if (opts.platform_tag != @intFromEnum(PlatformTag.macos)) return null;
++        return app.newSurfaceWithFrameExport(opts.*, frame_export.*) catch |err| {
++            log.err("error initializing remote surface err={}", .{err});
++            return null;
++        };
++    }
++
++    export fn ghostty_surface_request_frame_export(surface: *Surface) void {
++        if (comptime builtin.os.tag != .macos) return;
++        if (surface.frame_export == null) return;
++        const core_renderer = &surface.core_surface.renderer;
++        core_renderer.draw_mutex.lockUncancelable(global.io());
++        core_renderer.cells_rebuilt = true;
++        core_renderer.draw_mutex.unlock(global.io());
++        surface.refresh();
++    }
++
+     fn surface_new_(
+         app: *App,
+         opts: *const apprt.Surface.Options,
+@@ -2265,6 +2323,15 @@ pub const CAPI = struct {
+         surface.pasteText(ptr[0..len :0]);
      }
  
 +    /// Process output from a host-owned transport.
@@ -157,10 +275,10 @@ index 7310159cc..7fc979d03 100644
 +    }
 +
      /// Set the preedit text for the surface. This is used for IME
-     /// composition. If the length is 0, then the preedit text is cleared.
-     export fn ghostty_surface_preedit(
+     /// composition. If the pointer is null or the length is 0, then the
+     /// preedit text is cleared.
 diff --git a/src/config/CApi.zig b/src/config/CApi.zig
-index 7d3366c93..4f0f4e047 100644
+index f69f48ea4..94d526913 100644
 --- a/src/config/CApi.zig
 +++ b/src/config/CApi.zig
 @@ -90,6 +90,36 @@ export fn ghostty_config_finalize(self: *Config) void {
@@ -214,7 +332,7 @@ index 7d3366c93..4f0f4e047 100644
 +
 +    if (value.len == 0) return;
 +
-+    const copy = try alloc.dupeZ(u8, value);
++    const copy = try alloc.dupeSentinel(u8, value, 0);
 +    try self.@"font-family".list.append(alloc, copy);
 +}
 +
@@ -268,6 +386,115 @@ index 7d3366c93..4f0f4e047 100644
  test "ghostty_config_get: bool" {
      const testing = std.testing;
      const alloc = testing.allocator;
+diff --git a/src/renderer/Metal.zig b/src/renderer/Metal.zig
+index b4b319bdd..5a54d5223 100644
+--- a/src/renderer/Metal.zig
++++ b/src/renderer/Metal.zig
+@@ -40,6 +40,8 @@ pub const swap_chain_count = 3;
+ const log = std.log.scoped(.metal);
+ 
+ layer: IOSurfaceLayer,
++frame_export: ?apprt.embedded.Surface.FrameExport = null,
++remote_size: rendererpkg.ScreenSize = .{ .width = 0, .height = 0 },
+ 
+ /// The shared render device.
+ device: *const Device,
+@@ -130,6 +132,8 @@ pub fn init(
+ 
+     return .{
+         .layer = layer,
++        .frame_export = opts.rt_surface.frame_export,
++        .remote_size = .{ .width = opts.rt_surface.size.width, .height = opts.rt_surface.size.height },
+         .device = device,
+         .queue = queue,
+         .blending = opts.config.blending,
+@@ -146,6 +150,7 @@ pub fn deinit(self: *Metal) void {
+ }
+ 
+ pub fn loopEnter(self: *Metal) void {
++    if (self.frame_export != null) return;
+     const renderer: *align(1) Renderer = @fieldParentPtr("api", self);
+     self.layer.setDisplayCallback(
+         @ptrCast(&displayCallback),
+@@ -198,6 +203,9 @@ pub fn initShaders(
+ 
+ /// Get the current size of the runtime surface.
+ pub fn surfaceSize(self: *const Metal) !struct { width: u32, height: u32 } {
++    if (self.frame_export != null) {
++        return .{ .width = @min(self.remote_size.width, self.device.max_texture_size), .height = @min(self.remote_size.height, self.device.max_texture_size) };
++    }
+     const bounds = self.layer.layer.getProperty(graphics.Rect, "bounds");
+     const scale = self.layer.layer.getProperty(f64, "contentsScale");
+ 
+@@ -216,6 +224,19 @@ pub fn surfaceSize(self: *const Metal) !struct { width: u32, height: u32 } {
+     };
+ }
+ 
++// Called under the renderer draw mutex from its resize mailbox.
++pub fn setScreenSize(self: *Metal, size: rendererpkg.Size) void {
++    if (self.frame_export != null) self.remote_size = size.screen;
++}
++
++// Cheap host credit check before any GPU frame work. Keep pending dirty state
++// until the host requests another frame after returning a buffer credit.
++pub fn canDraw(self: *const Metal) bool {
++    const exporter = self.frame_export orelse return true;
++    const has_credit = exporter.has_credit orelse return true;
++    return has_credit(exporter.userdata);
++}
++
+ /// Initialize a new render target which can be presented by this API.
+ pub fn initTarget(self: *const Metal, width: usize, height: usize) !Target {
+     return Target.init(.{
+@@ -235,6 +256,7 @@ pub fn initTarget(self: *const Metal, width: usize, height: usize) !Target {
+ 
+ /// Present the provided target.
+ pub inline fn present(self: *Metal, target: Target, sync: bool) !void {
++    if (self.frame_export != null) return;
+     if (sync) {
+         self.layer.setSurfaceSync(target.surface);
+     } else {
+diff --git a/src/renderer/generic.zig b/src/renderer/generic.zig
+index 8b44ba1af..e4422cce8 100644
+--- a/src/renderer/generic.zig
++++ b/src/renderer/generic.zig
+@@ -1805,6 +1805,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                 // display link at this point.
+                 return true;
+             }
++            if (@hasDecl(GraphicsAPI, "canDraw")) {
++                // Keep the display link running so a later frame can draw.
++                if (!self.api.canDraw()) return false;
++            }
+             self.cells_rebuilt = false;
+             self.images_rebuilt = false;
+ 
+@@ -2253,6 +2257,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             self.draw_mutex.lockUncancelable(global.io());
+             defer self.draw_mutex.unlock(global.io());
+ 
++            if (@hasDecl(GraphicsAPI, "setScreenSize")) self.api.setScreenSize(size);
++
+             self.size = size;
+             self.updateScreenSizeUniforms();
+ 
+diff --git a/src/renderer/metal/Frame.zig b/src/renderer/metal/Frame.zig
+index 388b4f9ed..368ceee76 100644
+--- a/src/renderer/metal/Frame.zig
++++ b/src/renderer/metal/Frame.zig
+@@ -106,6 +106,12 @@ pub inline fn renderPass(
+ ///
+ /// If `sync` is true, this will block until the frame is presented.
+ pub inline fn complete(self: *Self, sync: bool) void {
++    // Append an export copy after all terminal passes, before commit. Engine
++    // target reuse waits for this same command buffer, so the copy cannot race
++    // a subsequent frame. The host owns the destination pool and its leases.
++    if (self.block.renderer.api.frame_export) |exporter| {
++        exporter.encode(exporter.userdata, self.block.target.texture.value, self.buffer.value);
++    }
+     // If we don't need to complete synchronously,
+     // we add our block as a completion handler.
+     //
 diff --git a/src/termio.zig b/src/termio.zig
 index b16885109..e2860fe2a 100644
 --- a/src/termio.zig
@@ -282,7 +509,7 @@ index b16885109..e2860fe2a 100644
  pub const Thread = @import("termio/Thread.zig");
 diff --git a/src/termio/Host.zig b/src/termio/Host.zig
 new file mode 100644
-index 000000000..8a1d43bd6
+index 000000000..113840a3b
 --- /dev/null
 +++ b/src/termio/Host.zig
 @@ -0,0 +1,128 @@
@@ -376,7 +603,7 @@ index 000000000..8a1d43bd6
 +        return;
 +    }
 +
-+    var buf: std.ArrayListUnmanaged(u8) = .{};
++    var buf: std.ArrayList(u8) = .empty;
 +    defer buf.deinit(alloc);
 +
 +    try buf.ensureTotalCapacityPrecise(alloc, data.len);

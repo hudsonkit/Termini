@@ -84,11 +84,18 @@ normalize_swiftpm_library_names() {
     if [[ -f "${ios_dir}/libghostty-internal-fat.a" ]]; then
       mv "${ios_dir}/libghostty-internal-fat.a" "${ios_dir}/libghostty-fat.a"
     fi
+    # The single-architecture iOS device library has no -fat suffix.
+    if [[ -f "${ios_dir}/libghostty-internal.a" ]]; then
+      mv "${ios_dir}/libghostty-internal.a" "${ios_dir}/libghostty.a"
+    fi
   done
 
+  # Match whole names: a bare ghostty-internal.a pattern would turn
+  # libghostty-internal.a into liblibghostty.a.
   /usr/bin/sed -i '' \
-    -e 's/ghostty-internal\.a/libghostty.a/g' \
-    -e 's/libghostty-internal-fat\.a/libghostty-fat.a/g' \
+    -e 's#<string>ghostty-internal\.a</string>#<string>libghostty.a</string>#g' \
+    -e 's#<string>libghostty-internal\.a</string>#<string>libghostty.a</string>#g' \
+    -e 's#<string>libghostty-internal-fat\.a</string>#<string>libghostty-fat.a</string>#g' \
     "${xcframework_dir}/Info.plist"
 }
 

@@ -1,0 +1,179 @@
+diff --git a/pkg/translate-c/build.zig b/pkg/translate-c/build.zig
+index e0d3936ad..eabe87587 100644
+--- a/pkg/translate-c/build.zig
++++ b/pkg/translate-c/build.zig
+@@ -180,7 +180,13 @@ pub fn initTranslator(b: *std.Build, options: Options) !Translator {
+             } else null,
+             .direct => |libc_file| libc_file,
+         },
+-        .extra_args = options.extra_args,
++        // Aro leaves Blocks off for iOS, but Apple's iOS SDK headers
++        // declare block types unconditionally.
++        .extra_args = if (options.target.result.os.tag.isDarwin() and
++            options.target.result.os.tag != .macos)
++            try std.mem.concat(b.allocator, []const u8, &.{ options.extra_args, &.{"-fblocks"} })
++        else
++            options.extra_args,
+     });
+ }
+ 
+diff --git a/src/build/Config.zig b/src/build/Config.zig
+index 7011ca2af..4124bcaba 100644
+--- a/src/build/Config.zig
++++ b/src/build/Config.zig
+@@ -165,17 +165,6 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
+             result = b.resolveTargetQuery(query);
+         }
+ 
+-        // The full Ghostty build no longer supports iOS; Fail early
+-        // with a clear message rather than partway through the build.
+-        if (result.result.os.tag == .ios and !emit_lib_vt) {
+-            std.log.err(
+-                "iOS is not a supported target for the full Ghostty build; " ++
+-                    "only libghostty-vt supports iOS (-Demit-lib-vt)",
+-                .{},
+-            );
+-            return error.UnsupportedTarget;
+-        }
+-
+         // If we have no minimum OS version, we set the default based on
+         // our tag. Not all tags have a minimum so this may be null.
+         if (result.query.os_version_min == null) {
+@@ -1028,6 +1017,13 @@ pub fn osVersionMin(tag: std.Target.Os.Tag) ?std.Target.Query.OsVersion {
+             .patch = 0,
+         } },
+ 
++        // The full Ghostty path compiles metal shaders that require iOS 14.
++        .ios => .{ .semver = .{
++            .major = 14,
++            .minor = 0,
++            .patch = 0,
++        } },
++
+         // This should never happen currently. If we add a new target then
+         // we should add a new case here.
+         else => null,
+@@ -1038,8 +1034,7 @@ pub fn osVersionMin(tag: std.Target.Os.Tag) ?std.Target.Query.OsVersion {
+ ///
+ /// This should only be used for Darwin targets.
+ pub fn osVersionMinLibVt(tag: std.Target.Os.Tag) ?std.Target.Query.OsVersion {
+-    // lib-vt is the only thing we still build for iOS, so its deployment
+-    // target lives here rather than in osVersionMin.
++    // lib-vt has no newer deployment target requirement.
+     if (tag == .ios) return .{ .semver = .{ .major = 13, .minor = 0, .patch = 0 } };
+     // The oldest macOS that libc++ supports since LLVM 22.
+     if (tag == .macos) return .{ .semver = .{ .major = 11, .minor = 0, .patch = 0 } };
+diff --git a/src/build/GhosttyXCFramework.zig b/src/build/GhosttyXCFramework.zig
+index 87664147f..401c88573 100644
+--- a/src/build/GhosttyXCFramework.zig
++++ b/src/build/GhosttyXCFramework.zig
+@@ -4,6 +4,7 @@ const std = @import("std");
+ const Config = @import("Config.zig");
+ const SharedDeps = @import("SharedDeps.zig");
+ const GhosttyLib = @import("GhosttyLib.zig");
++const LipoStep = @import("LipoStep.zig");
+ const XCFrameworkStep = @import("XCFrameworkStep.zig");
+ const Target = @import("xcframework.zig").Target;
+ 
+@@ -24,6 +25,51 @@ pub fn init(
+         Config.genericMacOSTarget(b, null, Config.osVersionMin(.macos)),
+     ));
+ 
++    // iOS
++    const ios = try GhosttyLib.initStatic(b, &try deps.retarget(
++        b,
++        b.resolveTargetQuery(.{
++            .cpu_arch = .aarch64,
++            .os_tag = .ios,
++            .os_version_min = Config.osVersionMin(.ios),
++            .abi = null,
++        }),
++    ));
++
++    // iOS Simulator. Build both architectures so downstream Swift packages can
++    // produce a universal Simulator binary for Apple Silicon and Intel Macs.
++    const ios_sim_arm64 = try GhosttyLib.initStatic(b, &try deps.retarget(
++        b,
++        b.resolveTargetQuery(.{
++            .cpu_arch = .aarch64,
++            .os_tag = .ios,
++            .os_version_min = Config.osVersionMin(.ios),
++            .abi = .simulator,
++
++            // We force the Apple CPU model because the simulator
++            // doesn't support the generic CPU model as of Zig 0.14 due
++            // to missing "altnzcv" instructions, which is false. This
++            // surely can't be right but we can fix this if/when we get
++            // back to running simulator builds.
++            .cpu_model = .{ .explicit = &std.Target.aarch64.cpu.apple_a17 },
++        }),
++    ));
++    const ios_sim_x86_64 = try GhosttyLib.initStatic(b, &try deps.retarget(
++        b,
++        b.resolveTargetQuery(.{
++            .cpu_arch = .x86_64,
++            .os_tag = .ios,
++            .os_version_min = Config.osVersionMin(.ios),
++            .abi = .simulator,
++        }),
++    ));
++    const ios_sim_universal = LipoStep.create(b, .{
++        .name = "ghostty-ios-simulator",
++        .out_name = "libghostty-internal-fat.a",
++        .input_a = ios_sim_arm64.output,
++        .input_b = ios_sim_x86_64.output,
++    });
++
+     // Generate a headers directory with only ghostty.h and the module
+     // map. We can't use include/ directly because it also contains the
+     // libghostty-vt headers under include/ghostty/, which would trigger
+@@ -46,6 +92,16 @@ pub fn init(
+                     .headers = headers,
+                     .dsym = macos_universal.dsym,
+                 },
++                .{
++                    .library = ios.output,
++                    .headers = headers,
++                    .dsym = ios.dsym,
++                },
++                .{
++                    .library = ios_sim_universal.output,
++                    .headers = headers,
++                    .dsym = null,
++                },
+             },
+ 
+             .native => &.{.{
+diff --git a/src/build/MetallibStep.zig b/src/build/MetallibStep.zig
+index 81c7a4a9f..fcf3055f8 100644
+--- a/src/build/MetallibStep.zig
++++ b/src/build/MetallibStep.zig
+@@ -24,10 +24,20 @@ output: LazyPath,
+ pub fn create(b: *std.Build, opts: Options) ?*MetallibStep {
+     const sdk = switch (opts.target.result.os.tag) {
+         .macos => "macosx",
++        .ios => switch (opts.target.result.abi) {
++            // The iOS simulator uses the same SDK for Metal as the device,
++            // but the minimum version tag causes different behaviors.
++            .simulator => "iphoneos",
++            else => "iphoneos",
++        },
+         else => return null,
+     };
+     const platform_version_arg = switch (opts.target.result.os.tag) {
+         .macos => "-mmacos-version-min",
++        .ios => switch (opts.target.result.abi) {
++            .simulator => "-mios-simulator-version-min",
++            else => "-mios-version-min",
++        },
+         else => null,
+     };
+ 
+@@ -37,6 +47,7 @@ pub fn create(b: *std.Build, opts: Options) ?*MetallibStep {
+         b.fmt("{f}", .{v.semver})
+     else switch (opts.target.result.os.tag) {
+         .macos => "10.14",
++        .ios => "11.0",
+         else => unreachable,
+     };
+ 

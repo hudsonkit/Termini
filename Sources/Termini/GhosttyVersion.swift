@@ -7,8 +7,8 @@ public struct GhosttyVersion {
 
     public init(info: ghostty_info_s = ghostty_info()) {
         let byteCount = Int(info.version_len)
-        if byteCount > 0, let rawPtr = UnsafeRawPointer(info.version) {
-            let buffer = UnsafeRawBufferPointer(start: rawPtr, count: byteCount)
+        if byteCount > 0 {
+            let buffer = UnsafeRawBufferPointer(start: UnsafeRawPointer(info.version), count: byteCount)
             self.version = String(bytes: buffer, encoding: .utf8) ?? "unknown"
         } else {
             self.version = "unknown"

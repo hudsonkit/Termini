@@ -36,14 +36,11 @@ final class TerminiOpenURLActionTests: XCTestCase {
         }
     }
 
-    func testHandleRejectsMissingURL() {
-        let action = ghostty_action_open_url_s(
-            kind: GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN,
-            url: nil,
-            len: 0
-        )
-
-        XCTAssertFalse(TerminiOpenURLAction.handle(action) { _ in true })
+    func testHandleRejectsEmptyURL() {
+        // The header declares url nonnull; an empty URL arrives as len 0.
+        withAction("") { action in
+            XCTAssertFalse(TerminiOpenURLAction.handle(action) { _ in true })
+        }
     }
 
     func testHandleRejectsInvalidUTF8() {
@@ -52,13 +49,19 @@ final class TerminiOpenURLActionTests: XCTestCase {
         bytes.withUnsafeBytes { buffer in
             let action = ghostty_action_open_url_s(
                 kind: GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN,
-                url: buffer.bindMemory(to: CChar.self).baseAddress,
+                url: buffer.bindMemory(to: CChar.self).baseAddress ?? Self.emptyURL,
                 len: UInt(bytes.count)
             )
 
             XCTAssertFalse(TerminiOpenURLAction.handle(action) { _ in true })
         }
     }
+
+    private static let emptyURL: UnsafePointer<CChar> = {
+        let storage = UnsafeMutablePointer<CChar>.allocate(capacity: 1)
+        storage.initialize(to: 0)
+        return UnsafePointer(storage)
+    }()
 
     private func withAction(
         _ value: String,
@@ -70,7 +73,7 @@ final class TerminiOpenURLActionTests: XCTestCase {
         bytes.withUnsafeBytes { buffer in
             let action = ghostty_action_open_url_s(
                 kind: GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN,
-                url: buffer.bindMemory(to: CChar.self).baseAddress,
+                url: buffer.bindMemory(to: CChar.self).baseAddress ?? Self.emptyURL,
                 len: UInt(length ?? bytes.count)
             )
 

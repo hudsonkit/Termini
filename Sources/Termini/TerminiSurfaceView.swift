@@ -675,9 +675,9 @@ public final class SurfaceContainerView: NSView {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.applyBindingAction(action)
-            guard self.surface != nil else { return }
-            ghostty_surface_refresh(self.surface)
-            ghostty_surface_draw(self.surface)
+            guard let surface = self.surface else { return }
+            ghostty_surface_refresh(surface)
+            ghostty_surface_draw(surface)
             self.requestActiveRenderBurst(duration: 0.35)
             self.reportSizeIfNeeded()
         }
@@ -1030,27 +1030,64 @@ public final class SurfaceContainerView: NSView {
         _ = pasteFromClipboard()
     }
 
+    /// Termini serves plain text only. Ghostty asks for the MIME types it
+    /// wants and, when `list` is set, for the types the clipboard offers.
     func readClipboard(
         location: ghostty_clipboard_e,
-        state: UnsafeMutableRawPointer?
-    ) -> Bool {
-        guard let pasteboard = pasteboard(for: location),
-              let string = pasteboardString(from: pasteboard) else {
-            return false
+        state: UnsafeMutableRawPointer,
+        mimes: [String],
+        list: Bool
+    ) -> ghostty_clipboard_read_result_e {
+        guard let pasteboard = pasteboard(for: location) else {
+            return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
+        }
+        let string = pasteboardString(from: pasteboard)
+        let text = mimes.contains("text/plain") ? string : nil
+        if text == nil && !list {
+            return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
         }
 
-        completeClipboardRequest(string, state: state)
-        return true
+        completeClipboardRequest(
+            text,
+            available: list && string != nil ? ["text/plain"] : [],
+            state: state
+        )
+        return GHOSTTY_CLIPBOARD_READ_STARTED
     }
 
     func completeClipboardRequest(
-        _ string: String,
-        state: UnsafeMutableRawPointer?,
+        _ text: String?,
+        available: [String] = [],
+        state: UnsafeMutableRawPointer,
         confirmed: Bool = false
     ) {
         guard let surface else { return }
-        string.withCString { ptr in
-            ghostty_surface_complete_clipboard_request(surface, ptr, state, confirmed)
+        let mime = strdup("text/plain")
+        let data = text.flatMap { strdup($0) }
+        let availableStrings = available.compactMap { strdup($0) }
+        defer {
+            free(mime)
+            free(data)
+            availableStrings.forEach { free($0) }
+        }
+
+        var contents: [ghostty_clipboard_content_s] = []
+        if let mime, let data {
+            contents.append(ghostty_clipboard_content_s(mime: mime, data: data, len: strlen(data)))
+        }
+        let availablePointers = availableStrings.map { UnsafePointer($0) }
+        contents.withUnsafeBufferPointer { contentsBuffer in
+            availablePointers.withUnsafeBufferPointer { availableBuffer in
+                var complete = ghostty_clipboard_complete_s(
+                    contents: contentsBuffer.isEmpty ? nil : contentsBuffer.baseAddress,
+                    contents_len: contentsBuffer.count,
+                    available: availableBuffer.isEmpty ? nil : availableBuffer.baseAddress,
+                    available_len: availableBuffer.count,
+                    confirmed: confirmed,
+                    remember: false
+                )
+                ghostty_surface_complete_clipboard_request(surface, &complete, state)
+            }
         }
     }
 
@@ -1069,8 +1106,8 @@ public final class SurfaceContainerView: NSView {
 
         let entries = (0..<count).compactMap { index -> ClipboardEntry? in
             let item = content[index]
-            guard let mime = item.mime.flatMap(String.init(validatingCString:)),
-                  let value = item.data.flatMap(String.init(validatingCString:)) else {
+            guard let mime = String(validatingCString: item.mime),
+                  let value = String(validatingCString: item.data) else {
                 return nil
             }
             return ClipboardEntry(type: pasteboardType(for: mime), value: value)

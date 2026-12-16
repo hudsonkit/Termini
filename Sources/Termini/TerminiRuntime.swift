@@ -33,7 +33,12 @@ final class TerminiRuntime: ObservableObject {
         #endif
 
         // libghostty requires global init prior to any other calls.
-        let initResult = ghostty_init(0, nil)
+        // Ghostty reads no arguments from an embedding app, but its header
+        // requires a non-null argv.
+        var noArguments: [UnsafeMutablePointer<CChar>?] = [nil]
+        let initResult = noArguments.withUnsafeMutableBufferPointer { argv in
+            ghostty_init(0, argv.baseAddress!)
+        }
         guard initResult == GHOSTTY_SUCCESS else {
             assertionFailure("ghostty_init failed with code \(initResult)")
             self.config = nil
@@ -79,11 +84,18 @@ final class TerminiRuntime: ObservableObject {
             action_cb: { app, target, action in
                 TerminiRuntime.handleAction(app: app, target: target, action: action)
             },
-            read_clipboard_cb: { userdata, location, state in
-                TerminiRuntime.readClipboard(userdata, location: location, state: state)
+            read_clipboard_cb: { userdata, location, state, mimes, mimeCount, list in
+                TerminiRuntime.readClipboard(
+                    userdata,
+                    location: location,
+                    state: state,
+                    mimes: mimes,
+                    mimeCount: mimeCount,
+                    list: list
+                )
             },
-            confirm_read_clipboard_cb: { userdata, string, state, _ in
-                TerminiRuntime.confirmReadClipboard(userdata, string: string, state: state)
+            confirm_read_clipboard_cb: { userdata, confirm, state, _ in
+                TerminiRuntime.confirmReadClipboard(userdata, confirm: confirm, state: state)
             },
             write_clipboard_cb: { userdata, location, content, count, requiresConfirmation in
                 TerminiRuntime.writeClipboard(
@@ -160,25 +172,45 @@ final class TerminiRuntime: ObservableObject {
     private static func readClipboard(
         _ userdata: UnsafeMutableRawPointer?,
         location: ghostty_clipboard_e,
-        state: UnsafeMutableRawPointer?
-    ) -> Bool {
+        state: UnsafeMutableRawPointer,
+        mimes: UnsafePointer<UnsafePointer<CChar>>,
+        mimeCount: Int,
+        list: Bool
+    ) -> ghostty_clipboard_read_result_e {
         #if canImport(AppKit)
-        guard let view = surfaceView(from: userdata) else { return false }
-        return view.readClipboard(location: location, state: state)
+        guard let view = surfaceView(from: userdata) else {
+            return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
+        }
+        let requested = (0..<mimeCount).map { String(cString: mimes[$0]) }
+        return view.readClipboard(location: location, state: state, mimes: requested, list: list)
         #else
-        return false
+        return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
         #endif
     }
 
     private static func confirmReadClipboard(
         _ userdata: UnsafeMutableRawPointer?,
-        string: UnsafePointer<CChar>?,
-        state: UnsafeMutableRawPointer?
+        confirm: UnsafePointer<ghostty_clipboard_confirm_s>,
+        state: UnsafeMutableRawPointer
     ) {
         #if canImport(AppKit)
-        guard let view = surfaceView(from: userdata),
-              let string else { return }
-        view.completeClipboardRequest(String(cString: string), state: state, confirmed: true)
+        guard let view = surfaceView(from: userdata) else { return }
+        // Termini confirms clipboard reads without a prompt. Complete with
+        // exactly the text Ghostty would disclose, so the clipboard is not
+        // read a second time.
+        let request = confirm.pointee
+        var text: String?
+        if let contents = request.contents {
+            for index in 0..<request.contents_len where String(cString: contents[index].mime) == "text/plain" {
+                let entry = contents[index]
+                text = String(
+                    decoding: UnsafeRawBufferPointer(start: entry.data, count: entry.len),
+                    as: UTF8.self
+                )
+                break
+            }
+        }
+        view.completeClipboardRequest(text, state: state, confirmed: true)
         #endif
     }
 
