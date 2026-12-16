@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/termini-demo.png" width="985" alt="The TerminiDemo app on macOS. Its Termini terminal view runs tmux with vim editing a SwiftUI file, the theme's 16 ANSI colors and a true-color gradient, and a tmux clock.">
+  <img src=".github/assets/termini-demo.png" width="994" alt="The TerminiDemo app on macOS in its Midnight Bloom theme. A status row shows the running shell and its 121 by 36 grid. The Termini terminal view runs tmux with vim editing a SwiftUI file, the theme's 16 ANSI colors and a true-color gradient, and a tmux clock.">
 </p>
 
 # Termini
