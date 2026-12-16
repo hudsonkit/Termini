@@ -963,8 +963,7 @@ public final class SurfaceContainerView: NSView {
     }
 
     private func bringToFrontAndFocus() {
-        // Make sure the app and window are active before requesting first responder.
-        NSApp.activate(ignoringOtherApps: true)
+        // Make the window key, but leave app activation to the host.
         window?.makeKeyAndOrderFront(nil)
         window?.acceptsMouseMovedEvents = true
         // Defer to next runloop to ensure the window is ready.
