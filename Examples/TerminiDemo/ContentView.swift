@@ -10,17 +10,26 @@ struct ContentView: View {
         fontSize: 13
     )
 
+    private let theme = TerminiTerminalTheme.demo
+
     var body: some View {
         VStack(spacing: 0) {
-            header
+            statusBar
 
             TerminiTerminalView(
                 controller: workspace.controller,
                 appearance: terminalAppearance
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The view's background can extend into the title-bar safe
+            // area and cover the status bar. Clip it to the terminal.
+            .clipped()
+            .padding([.horizontal, .bottom], 12)
         }
-        .background(Color.black)
+        // The theme background runs under the traffic lights and around the
+        // terminal, so the window reads as one terminal.
+        .background(Color(theme.background))
+        .ignoresSafeArea(.container, edges: .top)
+        .preferredColorScheme(theme.colorScheme == .dark ? .dark : .light)
         .task {
             guard !didStart else { return }
             didStart = true
@@ -31,31 +40,85 @@ struct ContentView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Local PTY Demo")
-                    .font(.headline)
-                Text(workspace.statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    /// One row in the title bar, right of the traffic lights.
+    private var statusBar: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(stateColor)
+                .frame(width: 7, height: 7)
+
+            Text(workspace.processSpec.executableURL.lastPathComponent)
+                .foregroundStyle(Color(theme.foreground).opacity(0.85))
+
+            Text(stateLabel)
+                .foregroundStyle(Color(theme.foreground).opacity(0.45))
+                .help(workspace.lastErrorMessage ?? workspace.statusMessage)
 
             Spacer()
 
             if let size = workspace.terminalSize {
-                Text("\(size.columns)x\(size.rows)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                Text("\(size.columns)×\(size.rows)")
+                    .foregroundStyle(Color(theme.foreground).opacity(0.45))
             }
 
             Button(workspace.isRunning ? "Stop" : "Start") {
                 workspace.toggle()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PillButtonStyle(tint: Color(theme.cursor)))
         }
-        .padding(14)
-        .background(.ultraThinMaterial)
+        .font(.system(size: 11, design: .monospaced))
+        .padding(.leading, 80)
+        .padding(.trailing, 12)
+        .frame(height: 28)
+    }
+
+    private var stateLabel: String {
+        switch workspace.status {
+        case .running:
+            "running"
+        case .failed:
+            "failed"
+        case .disconnected:
+            workspace.lastExitCode.map { "exited \($0)" } ?? "stopped"
+        }
+    }
+
+    private var stateColor: Color {
+        switch workspace.status {
+        case .running:
+            Color(theme.ansiPalette[2])
+        case .failed:
+            Color(theme.ansiPalette[1])
+        case .disconnected:
+            Color(theme.foreground).opacity(0.3)
+        }
+    }
+}
+
+/// A small control in the theme accent, instead of a system-blue button.
+private struct PillButtonStyle: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(tint.opacity(configuration.isPressed ? 0.28 : 0.14), in: Capsule())
+            .overlay(Capsule().strokeBorder(tint.opacity(0.35)))
+            .contentShape(Capsule())
+    }
+}
+
+private extension Color {
+    init(_ color: TerminiTerminalColor) {
+        self.init(
+            .sRGB,
+            red: Double(color.red) / 255,
+            green: Double(color.green) / 255,
+            blue: Double(color.blue) / 255
+        )
     }
 }
 
