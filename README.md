@@ -1,21 +1,144 @@
-# Termini
+<p align="center">
+  <img src=".github/assets/readme-hero.svg" alt="Termini: Ghostty's terminal engine for macOS and iOS apps" width="100%" />
+</p>
 
-**Drop a native, GPU-accelerated terminal into your SwiftUI app — in about five lines.**
+<p align="center">
+  <strong>Put Ghostty's terminal in your SwiftUI app, and keep the byte stream in your own code.</strong><br />
+  A Swift package around libghostty for macOS and iOS: a local shell, SSH, or a transport you write.
+</p>
 
-Termini wraps [Ghostty](https://ghostty.org)'s terminal engine in a small, SwiftUI-first
-API. You get a real terminal surface (true colors, ligatures, Metal rendering) as an
-ordinary `View`, plus ready-made state machines for the two things people actually do:
-run a **local shell** (macOS) or connect over **SSH** (macOS + iOS).
+<p align="center">
+  <a href="#platforms-and-requirements"><img alt="Platforms: macOS 14 and iOS 17" src="https://img.shields.io/badge/platforms-macOS_14_%7C_iOS_17-ff8a5b?style=flat-square&labelColor=0d1321" /></a>
+  <a href="#install"><img alt="Swift Package Manager" src="https://img.shields.io/badge/SwiftPM-compatible-e6edf7?style=flat-square&labelColor=0d1321" /></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-e6edf7?style=flat-square&labelColor=0d1321" /></a>
+</p>
 
-The SwiftUI surface is kept deliberately small so the rendering backend can change later
-without breaking your app.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#embed-a-terminal">Embed a terminal</a> ·
+  <a href="#how-termini-works">How it works</a> ·
+  <a href="#ssh">SSH</a> ·
+  <a href="docs/building-ghosttykit.md">Build GhosttyKit</a>
+</p>
+
+---
+
+Termini is a Swift package that wraps libghostty, the engine of the
+[Ghostty](https://ghostty.org) terminal, for macOS and iOS apps. Ghostty parses
+the terminal stream and renders it with Metal, with true color and font
+ligatures. Termini puts that surface in a SwiftUI view.
+
+Termini runs Ghostty without a child process. Your app supplies the bytes that
+the terminal shows, and your app receives the bytes that the user types. Because
+of this, an SSH client can use Ghostty on iOS, where an app cannot start a local
+shell.
+
+Termini adds these parts to libghostty:
+
+- **A SwiftUI view.** `TerminiTerminalView` hosts a Ghostty surface on macOS
+  (AppKit) and on iOS (UIKit).
+- **A byte stream that your app owns.** A Ghostty patch adds `write_to_host_cb`
+  and `ghostty_surface_process_output` to the C API. `TerminiTerminalController`
+  wraps both, so output from any transport reaches the screen, and input from
+  the screen reaches your transport.
+- **Theme and font setters.** The patch adds `ghostty_config_set_font_size` and
+  `ghostty_config_set_font_family`. Termini loads your theme into Ghostty's
+  config.
+- **Two ready transports.** A local login shell on macOS (`forkpty`) and SSH on
+  macOS and iOS (SwiftNIO SSH).
+- **An iOS build of Ghostty.** Upstream Ghostty removed its iOS build. A second
+  patch puts it back. Ghostty's runtime still runs on iOS.
+- **A prebuilt engine.** SwiftPM downloads `GhosttyKit.xcframework` from this
+  repository's releases. You do not need Zig or a Ghostty checkout to use
+  Termini.
+
+## Platforms and requirements
+
+| | macOS | iOS |
+|---|---|---|
+| Minimum version | 14 | 17 |
+| Local shell (`TerminiLocalPTYWorkspace`) | Yes | No. The app sandbox blocks `fork` and PTYs. |
+| SSH (`TerminiSSHWorkspace`) | Yes | Yes |
+| Your own transport (`TerminiTerminalController`) | Yes | Yes |
+| Terminal in its own process (`TerminiWorker`) | Yes | No |
+
+To use the package, you need Swift 5.9 or later (Xcode 15 or later).
+
+To build GhosttyKit from source, you also need Zig 0.17 and Xcode 27. Only
+Termini maintainers and people who port Termini to another Ghostty revision
+need to do that. See [Build GhosttyKit](docs/building-ghosttykit.md).
+
+## Install
+
+In Xcode, select **File → Add Package Dependencies…** and enter this URL:
+
+```
+https://github.com/arach/Termini.git
+```
+
+In a `Package.swift`, add the package and the products that you need:
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/arach/Termini.git", from: "0.1.0")
+],
+targets: [
+    .target(
+        name: "YourApp",
+        dependencies: [
+            .product(name: "Termini", package: "Termini"),
+            // Add only if you need SSH:
+            .product(name: "TerminiSSH", package: "Termini"),
+        ]
+    )
+]
+```
+
+> [!NOTE]
+> GhosttyKit 0.2.0 and `TerminiWorker` are on `main`. They are not in a tagged
+> version yet; the latest tag is `0.1.2`. To use them now, depend on
+> `branch: "main"`.
+
+### Choose products
+
+| Your app | Depend on | Transport |
+|---|---|---|
+| macOS, local shell | `Termini` | Local PTY through `TerminiLocalPTYWorkspace` |
+| macOS, remote shell | `Termini` and `TerminiSSH` | SSH through `TerminiSSHWorkspace` |
+| iOS | `Termini` and `TerminiSSH` | SSH, or your own transport |
+| macOS, terminal in its own process | `TerminiWorker` | Local PTY inside the worker |
+
+`Termini` holds the view, the controller, the appearance model and the macOS
+local PTY transport. It depends only on `GhosttyKit`. `TerminiSSH` is the only
+product that pulls in SwiftNIO and NIOSSH, so a macOS app that only needs a
+local shell does not carry them.
+
+`TerminiWorker` is the host side of an out-of-process terminal. See
+[Run the terminal in its own process](#run-the-terminal-in-its-own-process-macos).
+
+### GhosttyKit
+
+`GhosttyKit` is a binary target. On the first package resolve, SwiftPM
+downloads `GhosttyKit.xcframework.zip` from this repository's
+`ghosttykit-<version>` release and checks its SHA-256. `Package.swift` pins
+`ghosttykit-0.2.0`: Ghostty `86836ac85` (main, 2026-12-16) with the patches in
+[`patches/ghostty/0.2.0`](patches/ghostty/0.2.0/README.md). The XCFramework
+contains these slices:
+
+- macOS: arm64 and x86_64
+- iOS: arm64
+- iOS Simulator: arm64 and x86_64
+
+## Embed a terminal
+
+### macOS: a local shell
 
 ```swift
 import SwiftUI
 import Termini
 
 struct ContentView: View {
-    @State private var workspace = TerminiLocalPTYWorkspace()   // a local login shell
+    @State private var workspace = TerminiLocalPTYWorkspace()
 
     var body: some View {
         TerminiTerminalView(controller: workspace.controller)
@@ -25,214 +148,26 @@ struct ContentView: View {
 }
 ```
 
-That's a working terminal. The rest of this README shows how to install it, run the
-demos, and go deeper.
-
----
-
-## Contents
-
-- [What you get](#what-you-get)
-- [Requirements](#requirements)
-- [Install](#install)
-- [Try the demos](#try-the-demos-fastest-way-to-see-it-working)
-- [Pick your products](#pick-your-products)
-- [How the pieces fit](#how-the-pieces-fit)
-- [Repo layout](#repo-layout)
-- [Guides](#guides) — appearance, SSH, custom transports, host verification, debugging
-- [Developing Termini itself](#developing-termini-itself)
-- [Good to know](#good-to-know)
-- [License](#license)
-
----
-
-## What you get
-
-- 🖥️ **A terminal as a SwiftUI `View`** — `TerminiTerminalView(controller:)`, drop it anywhere.
-- 🐚 **Local shell on macOS** — `TerminiLocalPTYWorkspace` runs a `forkpty`-backed login shell.
-- 🔌 **SSH on macOS + iOS** — `TerminiSSHWorkspace` over SwiftNIO/NIOSSH, with trust-on-first-use host keys.
-- 🎨 **Themes & fonts** — `TerminiTerminalAppearance` applies the colors and fonts you give it through Ghostty's config. Termini ships no themes; the host app defines them.
-- 📋 **System clipboard writes on macOS** — OSC 52 writes text when the Ghostty policy allows it.
-- 🔗 **Clickable links** — open detected URLs and OSC 8 hyperlinks with the platform's default app.
-- 🧩 **Bring-your-own transport** — wire `TerminiTerminalController` to any byte stream you like.
-- 📦 **Zero manual setup** — SwiftPM downloads the prebuilt `GhosttyKit.xcframework` for you.
-
-## Requirements
-
-| | |
-|---|---|
-| macOS | 14+ |
-| iOS | 17+ |
-| Toolchain | Swift 5.9 / Xcode 15+ |
-
-> iOS is **SSH-only**: the sandbox blocks local `fork`/PTY, so the local-shell APIs are macOS-only.
-
-## Install
-
-### Xcode
-
-**File → Add Package Dependencies…** and enter:
-
-```
-https://github.com/arach/Termini.git
-```
-
-Then add the products you need to your target (see [Pick your products](#pick-your-products)).
-
-### Swift Package Manager
+`TerminiLocalPTYWorkspace` starts your `$SHELL` as a login shell (`/bin/zsh`
+if `SHELL` is not set) in your home folder. To start a different program, give
+it a `TerminiProcessSpec`:
 
 ```swift
-// Package.swift
-dependencies: [
-    .package(url: "https://github.com/arach/Termini.git", from: "0.1.0")
-],
-targets: [
-    .target(
-        name: "YourApp",
-        dependencies: [
-            .product(name: "Termini", package: "Termini"),
-            // add only if you need SSH:
-            .product(name: "TerminiSSH", package: "Termini"),
-        ]
+@State private var workspace = TerminiLocalPTYWorkspace(
+    processSpec: TerminiProcessSpec(
+        executableURL: URL(fileURLWithPath: "/usr/bin/top"),
+        arguments: ["-o", "cpu"],
+        workingDirectoryURL: URL(fileURLWithPath: NSHomeDirectory())
     )
-]
-```
-
-On first build, SwiftPM downloads `GhosttyKit` from the project's GitHub Releases — no
-manual framework wrangling. (Working on Termini itself? See
-[Developing Termini itself](#developing-termini-itself) for the local-build override.)
-
-## Try the demos (fastest way to see it working)
-
-**macOS** — a local login shell in a window:
-
-```sh
-swift run TerminiDemo
-```
-
-**iOS** — generate the Xcode project with [XcodeGen](https://github.com/yonaskolb/XcodeGen), then run the `TerminiIOSDemo` scheme:
-
-```sh
-xcodegen generate
-open TerminiDemos.xcodeproj
-```
-
-For the iOS demo to auto-connect, set `TERMBRIDGEKIT_SSH_*` environment variables in the
-scheme (see [Environment variables](#environment-variables)).
-
-## Pick your products
-
-Termini ships four SwiftPM libraries. Depend on the minimum your app shape needs:
-
-| Your app | Depend on | Transport |
-|---|---|---|
-| **macOS, local shell** | `Termini` | Local PTY via `TerminiLocalPTYWorkspace` |
-| **macOS, remote shell** | `Termini` + `TerminiSSH` | SSH via `TerminiSSHWorkspace` |
-| **iOS** | `Termini` + `TerminiSSH` | SSH only (iOS blocks local PTY) |
-| **macOS, terminal in its own process** | `TerminiWorker` | Local PTY inside the embedded worker |
-
-`Termini` holds the renderer, controller, appearance model, and the macOS local-PTY
-transport — it depends on `GhosttyKit` only. `TerminiSSH` is the **only** product that
-pulls in SwiftNIO / NIOSSH, so macOS-direct apps stay lean by skipping it.
-`TerminiWorker` is the host side of an out-of-process terminal: Ghostty, the PTY and
-rendering run in an XPC service inside your app, and frames come back as IOSurfaces.
-The library links nothing from Ghostty; the worker is built by
-[`Tools/TerminiWorker`](Tools/TerminiWorker/README.md).
-
-## How the pieces fit
-
-```
-TerminiTerminalView          SwiftUI view — wraps the Ghostty surface
-TerminiTerminalController    Bridges the view to your transport layer
-TerminiTerminalAppearance    Theme + font sizing model
-
- — in Termini (macOS local shell) —
-TerminiLocalPTYWorkspace     @Observable lifecycle for a local shell
-TerminiLocalPTYProcess       forkpty-backed process transport
-
- — in TerminiSSH —
-TerminiSSHWorkspace          @Observable lifecycle for an SSH session
-TerminiSSHSession            Low-level NIOSSH client wired to the controller
-TerminiConnectionConfig      Validated SSH connection form model
-```
-
-The mental model: a **Workspace** owns a **Controller**, the `TerminiTerminalView`
-renders that controller, and the controller talks to a **transport** (local PTY, SSH, or
-your own). For most apps you only touch the Workspace and the View.
-
-## Repo layout
-
-```
-Sources/
-  Termini/        Renderer, controller, appearance, macOS local PTY
-  TerminiSSH/     SSH session, host-key handling, SSH workspace
-  TerminiWorker/  Host side of the out-of-process worker
-Tools/
-  TerminiWorker/  The worker (XPC service) and its build script
-Examples/
-  TerminiDemo/    macOS demo app (swift run TerminiDemo)
-  TerminiIOSDemo/ iOS demo app (xcodegen + Xcode)
-Tests/            XCTest suites for the libraries
-scripts/          GhosttyKit build / install / packaging helpers
-vendor/           Local GhosttyKit override drop point (gitignored framework)
-patches/          Ghostty patches for the embedding APIs
-project.yml       XcodeGen spec for the demo apps
-Package.swift     Products, targets, and the GhosttyKit binary target
-```
-
----
-
-## Guides
-
-### Customizing appearance
-
-Pass quick overrides inline:
-
-```swift
-TerminiTerminalView(
-    controller: workspace.controller,
-    showsSystemKeyboard: true,
-    fontSize: 13
 )
 ```
 
-…or pass a theme and fonts. Termini ships no themes: the host defines the
-colors, and Termini loads them into Ghostty's config, so a program that resets
-its colors returns to your theme.
+Termini does not change the activation policy of your app. An app bundle needs
+no change. An executable that you start with `swift run` cannot take keyboard
+focus until it calls `NSApp.setActivationPolicy(.regular)`, as
+[`Examples/TerminiDemo`](Examples/TerminiDemo/App.swift) does.
 
-```swift
-let theme = TerminiTerminalTheme(
-    id: "my-theme",
-    name: "My Theme",
-    colorScheme: .dark,
-    background: .init(hex: 0x0D1321),
-    foreground: .init(hex: 0xE6EDF7),
-    cursor: .init(hex: 0xFF8A5B),
-    ansiPalette: myPalette // 16 colors
-)
-let appearance = TerminiTerminalAppearance(
-    theme: theme,
-    fontSize: 13,
-    fontFamily: "SF Mono"
-)
-
-TerminiTerminalView(controller: workspace.controller, appearance: appearance)
-```
-
-### Launching a specific local process (macOS)
-
-```swift
-let spec = TerminiProcessSpec(
-    executableURL: URL(fileURLWithPath: "/bin/zsh"),
-    arguments: ["-l"],
-    environment: [:],
-    workingDirectoryURL: URL(fileURLWithPath: NSHomeDirectory())
-)
-
-@State private var workspace = TerminiLocalPTYWorkspace(processSpec: spec)
-```
-
-### SSH workspace
+### iOS and macOS: SSH
 
 ```swift
 import SwiftUI
@@ -241,129 +176,272 @@ import TerminiSSH
 
 struct ContentView: View {
     @State private var workspace = TerminiSSHWorkspace(
-        connection: .init(startupCommand: "tmux new -A -s myapp")
+        connection: .init(
+            host: "build.example.com",
+            username: "me",
+            authenticationMode: .privateKey,
+            privateKeyPEM: privateKeyPEM,  // load it from the keychain
+            startupCommand: "tmux new -A -s main"
+        )
     )
 
     var body: some View {
-        VStack {
-            TerminiTerminalView(controller: workspace.controller)
-
-            Button(workspace.isConnected ? "Disconnect" : "Connect") {
-                Task { await workspace.toggleConnection() }
-            }
-            .disabled(!workspace.isConnected && !workspace.canConnect)
-        }
-        .task {
-            if workspace.loadEnvironmentConfigurationIfAvailable() {
-                await workspace.connect()
-            }
-        }
+        TerminiTerminalView(controller: workspace.controller)
+            .task { await workspace.connect() }
+            .onDisappear { Task { await workspace.disconnect() } }
     }
 }
 ```
 
-### Custom transport
+Call `connect()`, `disconnect()` or `toggleConnection()` from your own
+controls. `workspace.status` and `workspace.statusMessage` report the
+connection state.
+`workspace.canConnect` is `true` when the connection settings are complete and
+no connection attempt is in progress.
+The first connection to a host stores its key fingerprint. For key formats and
+host key policies, see [SSH](#ssh).
 
-Use `TerminiTerminalController` directly to wire up any byte stream:
+### Any transport
+
+`TerminiTerminalController` connects the view to a byte stream. Use it directly
+for a socket, a pipe, a relay or any other transport. In this example,
+`MyTransport` is your own type:
 
 ```swift
-@State private var controller = TerminiTerminalController()
+import Foundation
+import Termini
 
-myTransport.onData = { data in
-    controller.processRemoteOutput(data)      // bytes in  → screen
-}
+@MainActor
+func connect(_ controller: TerminiTerminalController, to transport: MyTransport) {
+    // Terminal input (keys, paste, mouse reports, replies) → transport.
+    controller.onTransportWrite = { data in
+        transport.send(data)
+    }
 
-controller.onTransportWrite = { data in
-    myTransport.write(data)                   // keystrokes → transport
-}
+    // Grid size → transport, for a remote PTY.
+    controller.onSizeChange = { size in
+        transport.resize(columns: size.columns, rows: size.rows)
+    }
 
-controller.onSizeChange = { size in
-    myTransport.resize(cols: size.columns, rows: size.rows)
+    // Program output → screen. The controller runs on the main actor.
+    transport.onReceive = { data in
+        Task { @MainActor in controller.processRemoteOutput(data) }
+    }
 }
 ```
 
-### SSH host verification
+Then show the controller with `TerminiTerminalView(controller: controller)`.
 
-`TerminiSSH` uses trust-on-first-use by default:
+- The controller keeps output that arrives before the view appears, and shows
+  it when the surface is ready.
+- `onTransportWrite` receives all input. On iOS, `onInputText` and
+  `onDeleteBackward` can take typed text before Ghostty encodes it. Both are
+  optional.
+- `currentSize()`, `visibleText()`, `focus()` and `blur()` act on the live
+  surface.
+
+### Theme and fonts
+
+To set only the font size, pass it to the view:
+
+```swift
+TerminiTerminalView(controller: workspace.controller, fontSize: 13)
+```
+
+For colors and a font family, pass a `TerminiTerminalAppearance`. Termini ships
+no themes. Your app defines the colors:
+
+```swift
+let theme = TerminiTerminalTheme(
+    id: "midnight",
+    name: "Midnight",
+    colorScheme: .dark,
+    background: .init(hex: 0x0D1321),
+    foreground: .init(hex: 0xE6EDF7),
+    cursor: .init(hex: 0xFF8A5B),
+    ansiPalette: palette  // exactly 16 colors
+)
+
+TerminiTerminalView(
+    controller: workspace.controller,
+    appearance: .init(theme: theme, fontSize: 13, fontFamily: "SF Mono")
+)
+```
+
+- Termini writes the theme as a Ghostty config file and loads it into the
+  surface's config. A program that resets its colors (OSC 104, 110 or 111)
+  returns to your theme, not to Ghostty's default colors.
+- To set a Ghostty config key that has no property in Termini, put it in a file
+  and add the path to `extraConfigFilePaths`. These files load after the theme
+  and can override it.
+- Termini clamps the font size to 1–255 points.
+
+## How Termini works
+
+```
+  your transport                TerminiTerminalController           Ghostty surface
+  local PTY, SSH or your own                                        parse, render with Metal
+
+  output bytes  ────────────▶  processRemoteOutput(_:)  ─────────▶  ghostty_surface_process_output
+  input bytes   ◀────────────  onTransportWrite         ◀─────────  write_to_host_cb
+  PTY size      ◀────────────  onSizeChange             ◀─────────  surface size
+```
+
+A workspace owns a controller and a transport. `TerminiTerminalView` renders
+the controller. Most apps use only a workspace and the view. To bring your own
+transport, use the controller without a workspace.
+
+Termini always registers `write_to_host_cb`, so Ghostty never starts a process
+of its own. On macOS, the local shell runs in `TerminiLocalPTYProcess`. Its
+bytes reach Ghostty through the same controller path as SSH bytes.
+
+The public API is small on purpose, so the rendering backend can change without
+changes to your app.
+
+| Type | Module | Role |
+|---|---|---|
+| `TerminiTerminalView` | `Termini` | SwiftUI view that hosts the Ghostty surface |
+| `TerminiTerminalController` | `Termini` | Connects the view to a transport |
+| `TerminiTerminalAppearance` | `Termini` | Theme, font size and font family |
+| `TerminiLocalPTYWorkspace` | `Termini` (macOS) | `@Observable` lifecycle of a local shell |
+| `TerminiLocalPTYProcess` | `Termini` (macOS) | `forkpty` process transport |
+| `TerminiSSHWorkspace` | `TerminiSSH` | `@Observable` lifecycle of an SSH session |
+| `TerminiSSHSession` | `TerminiSSH` | NIOSSH client connected to a controller |
+| `TerminiConnectionConfig` | `TerminiSSH` | SSH connection settings, with validation |
+
+Other behavior:
+
+- **Clipboard.** On macOS, OSC 52 writes text to the system clipboard when
+  Ghostty's clipboard policy allows the write.
+- **Links.** Termini opens detected URLs and OSC 8 hyperlinks with the
+  platform's default app.
+- **iOS keyboard.** `TerminiTerminalView(controller:showsSystemKeyboard:)` with
+  `false` hides the software keyboard. A hardware keyboard still types into the
+  terminal.
+
+## SSH
+
+`TerminiSSH` authenticates with a password or a private key. It reads these
+key formats:
+
+- OpenSSH `ssh-ed25519` keys
+- PEM P-256, P-384 and P-521 keys
+
+It does not read encrypted private keys.
+
+`TerminiSSH` uses trust on first use by default:
 
 - The first successful connection stores the server's `SHA256:` fingerprint.
 - Later connections to the same `host:port` must present the same fingerprint.
-- Require a pre-trusted host with `.requireStoredHostKey`.
-- Pin an explicit fingerprint with `hostKeyFingerprint`.
-- Bypass checks with `.acceptAny` — keep this a local-debug-only escape hatch.
+- To connect only to a host that is already trusted, set `hostKeyPolicy` to
+  `.requireStoredHostKey`.
+- To pin a fingerprint, set `hostKeyFingerprint`.
+- `.acceptAny` skips the check. Use it only for local debugging.
 
-Encrypted private keys are not supported.
+`startupCommand` runs after the shell starts. By default, Termini types the
+command into the interactive shell. With `useExecRequest: true`, Termini sends
+it as an SSH exec request. An exec request gives a clean byte stream and a real
+exit status, which a protocol channel such as `tmux -C` needs. To send the
+remote bytes to your own code instead of the terminal, set
+`TerminiSSHSession.onRawOutput`.
+
+## Run the terminal in its own process (macOS)
+
+`TerminiWorker` runs Ghostty, the PTY and the renderer in an XPC service inside
+your app. Finished frames come back to the app as IOSurfaces. The
+`TerminiWorker` library links nothing from Ghostty. The worker itself is built
+by [`Tools/TerminiWorker`](Tools/TerminiWorker/README.md), not by SwiftPM.
+
+## Run the demos
+
+macOS, a local login shell in a window:
+
+```sh
+swift run TerminiDemo
+```
+
+iOS, an SSH client: generate the Xcode project with
+[XcodeGen](https://github.com/yonaskolb/XcodeGen), then run the
+`TerminiIOSDemo` scheme.
+
+```sh
+xcodegen generate
+open TerminiDemos.xcodeproj
+```
+
+To make the iOS demo connect at launch, set the `TERMBRIDGEKIT_SSH_*` variables
+in the scheme.
 
 ### Environment variables
 
 | Variable | Effect |
 |---|---|
-| `TERMBRIDGEKIT_SSH_*` | Preloads SSH connection config (`TerminiConnectionConfig.demoEnvironment()` / `workspace.loadEnvironmentConfigurationIfAvailable()`). |
+| `TERMBRIDGEKIT_SSH_HOST`, `TERMBRIDGEKIT_SSH_USER` | Required to load a connection. |
+| `TERMBRIDGEKIT_SSH_PASSWORD` or `TERMBRIDGEKIT_SSH_PRIVATE_KEY` | Required. Write line breaks in the key as `\n`. |
+| `TERMBRIDGEKIT_SSH_PORT`, `_NAME`, `_TERM`, `_COMMAND` | Optional. `_COMMAND` defaults to `tmux new -A -s termbridgekit`. |
+| `TERMBRIDGEKIT_SSH_HOST_KEY_POLICY`, `_HOST_KEY_FINGERPRINT` | Optional host key settings. |
 | `TERMBRIDGEKIT_DEBUG_INPUT=1` | Logs keyboard and mouse events. |
 
-> The `TERMBRIDGEKIT_` prefix is retained from the project's previous name (see [Good to know](#good-to-know)).
+`TerminiConnectionConfig.demoEnvironment()` and
+`workspace.loadEnvironmentConfigurationIfAvailable()` read the SSH variables.
+The `TERMBRIDGEKIT_` prefix remains from the project's previous name.
 
----
+## Develop Termini
 
-## Developing Termini itself
-
-Clone, then build and test like any SwiftPM package:
+Build and test like any SwiftPM package:
 
 ```sh
 swift build
 swift test
 ```
 
-### Working against a local Ghostty build
-
-By default the package downloads a released `GhosttyKit.xcframework`. To test against your
-own Ghostty checkout, drop a framework into
-`vendor/ghostty/macos/GhosttyKit.xcframework` and `Package.swift` will prefer it
-automatically. The helper scripts do the work:
+To build against your own GhosttyKit, put it at
+`vendor/ghostty/macos/GhosttyKit.xcframework`. When that folder exists,
+`Package.swift` uses it instead of the release download. This script copies a
+framework there:
 
 ```sh
-# Install a framework you built elsewhere:
 ./scripts/install-ghosttykit.sh /path/to/GhosttyKit.xcframework
-
-# Or rebuild from a checkout in vendor/ghostty and install in one step:
-./scripts/build-ghosttykit.sh
-
-# Build against a specific Ghostty ref first:
-./scripts/build-ghosttykit.sh --fetch --ref <tag-or-commit>
-
-# Package the installed framework as a SwiftPM release artifact:
-./scripts/package-ghosttykit-release.sh
 ```
 
-The build helper applies the tracked patches for the pinned Ghostty source
-from `patches/ghostty/0.2.0/` before compiling. That source needs Zig 0.17 and
-Xcode 27. Override that source with
-`--patch-dir` when porting Termini to another Ghostty revision. Release
-packaging also verifies that the iOS Simulator slice is a universal arm64 +
-x86_64 archive, so Intel-compatible artifacts cannot be published accidentally.
+To build GhosttyKit from source, change the patches or publish a release, see
+[Build GhosttyKit](docs/building-ghosttykit.md).
 
----
+### Repository layout
 
-## Good to know
+```
+Sources/
+  Termini/        View, controller, appearance, macOS local PTY
+  TerminiSSH/     SSH session, host key checks, SSH workspace
+  TerminiWorker/  Host side of the out-of-process worker
+Tools/
+  TerminiWorker/  The worker (XPC service) and its build script
+Examples/
+  TerminiDemo/    macOS demo app (swift run TerminiDemo)
+  TerminiIOSDemo/ iOS demo app (XcodeGen and Xcode)
+Tests/            XCTest suites for the libraries
+docs/             Build GhosttyKit from source
+patches/          Ghostty patches, one folder per GhosttyKit version
+scripts/          Build, install, verify and package GhosttyKit
+vendor/           Local GhosttyKit override (ignored by git)
+project.yml       XcodeGen spec for the demo apps
+Package.swift     Products, targets and the GhosttyKit binary target
+```
 
-- **Rename:** Termini evolved from `TermBridgeKit` (renamed at 0.1.0). The bundled
-  `GhosttyKit.xcframework` is published as this repo's `ghosttykit-<version>` releases;
-  a few env-var names still carry the `TERMBRIDGEKIT_` prefix.
-- **0.2.0 product split:** SSH moved into its own `TerminiSSH` product so macOS-direct apps
-  can ship the renderer + local shell without carrying SwiftNIO/NIOSSH. No renderer or SSH
-  type was removed — existing SSH integrations just add `import TerminiSSH` alongside
-  `import Termini`.
-- **Third-party code:** see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for bundled
-  dependencies, including Ghostty.
+## History
 
----
+- Termini was named `TermBridgeKit` until version 0.1.0. A few environment
+  variables still use the `TERMBRIDGEKIT_` prefix. GhosttyKit releases are
+  published in this repository as `ghosttykit-<version>`.
+- TermBridgeKit 0.2.0 moved SSH into its own product, now `TerminiSSH`, so a
+  macOS app with only a local shell does not carry SwiftNIO or NIOSSH. No
+  renderer or SSH type was removed. SSH code from before the split needs one more line,
+  `import TerminiSSH`.
 
 ## License
 
 Termini is released under the [MIT License](LICENSE).
 
-Termini stands on [Ghostty](https://ghostty.org) — the bundled `GhosttyKit.xcframework`
-is Ghostty's terminal engine, © Mitchell Hashimoto and the Ghostty contributors, also
-MIT-licensed. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the full notice.
-</content>
-</invoke>
+`GhosttyKit.xcframework` contains Ghostty's terminal engine, © Mitchell
+Hashimoto and the Ghostty contributors, also under the MIT License. See
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the full notice.

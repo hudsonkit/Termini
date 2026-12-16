@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" role="img" aria-labelledby="title desc" text-rendering="geometricPrecision">
+  <title id="title">Termini</title>
+  <desc id="desc">Termini embeds Ghostty's terminal engine in macOS and iOS apps. The app supplies the terminal's output bytes and receives its input bytes.</desc>
+  <rect width="1200" height="400" rx="28" fill="#0d1321" />
+  <g fill="none" stroke="#243b53" stroke-width="1">
+    <path d="M0 80h1200M0 160h1200M0 240h1200M0 320h1200" opacity=".5" />
+    <path d="M120 0v400M240 0v400M360 0v400M480 0v400M600 0v400M720 0v400M840 0v400M960 0v400M1080 0v400" opacity=".3" />
+  </g>
+
+  <path d="M64 66h44" stroke="#ff8a5b" stroke-width="4" stroke-linecap="round" />
+  <text x="124" y="72" fill="#8ea0b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" font-weight="600" letter-spacing="2.4">TERMINI / LIBGHOSTTY FOR SWIFT</text>
+
+  <g transform="translate(64 120)">
+    <rect x="5" y="5" width="110" height="110" rx="26" fill="none" stroke="#e6edf7" stroke-width="10" />
+    <path d="M34 40 58 60 34 80" fill="none" stroke="#e6edf7" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="66" y="70" width="22" height="12" rx="2" fill="#ff8a5b" />
+  </g>
+  <text x="212" y="204" fill="#e6edf7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="84" font-weight="700" letter-spacing="10">TERMINI</text>
+  <text x="216" y="246" fill="#c9d4e3" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="600">Ghostty's terminal engine for macOS and iOS apps.</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="650" letter-spacing="1.2">
+    <g transform="translate(64 300)"><rect width="128" height="38" rx="19" fill="#162033" stroke="#2c4462" /><text x="64" y="24" fill="#d8e1f0" text-anchor="middle">MACOS 14+</text></g>
+    <g transform="translate(206 300)"><rect width="112" height="38" rx="19" fill="#162033" stroke="#2c4462" /><text x="56" y="24" fill="#d8e1f0" text-anchor="middle">IOS 17+</text></g>
+    <g transform="translate(332 300)"><rect width="112" height="38" rx="19" fill="#162033" stroke="#2c4462" /><text x="56" y="24" fill="#d8e1f0" text-anchor="middle">SWIFTUI</text></g>
+    <g transform="translate(458 300)"><rect width="112" height="38" rx="19" fill="#162033" stroke="#2c4462" /><text x="56" y="24" fill="#d8e1f0" text-anchor="middle">SWIFTPM</text></g>
+  </g>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
+    <g transform="translate(864 64)">
+      <rect width="272" height="72" rx="14" fill="#162033" stroke="#2c4462" />
+      <text x="24" y="31" fill="#e6edf7" font-size="15" font-weight="700" letter-spacing="1.6">YOUR APP</text>
+      <text x="24" y="54" fill="#8ea0b8" font-size="13" font-weight="600">ssh · local pty · socket</text>
+    </g>
+    <g transform="translate(864 264)">
+      <rect width="272" height="72" rx="14" fill="#162033" stroke="#2c4462" />
+      <text x="24" y="31" fill="#e6edf7" font-size="15" font-weight="700" letter-spacing="1.6">GHOSTTY</text>
+      <text x="24" y="54" fill="#8ea0b8" font-size="13" font-weight="600">parse · render · metal</text>
+    </g>
+    <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M968 148v100" stroke="#ff8a5b" />
+      <path d="M958 238l10 12 10-12" stroke="#ff8a5b" />
+      <path d="M1032 252v-100" stroke="#e6edf7" />
+      <path d="M1022 162l10-12 10 12" stroke="#e6edf7" />
+    </g>
+    <text x="954" y="205" fill="#ff8a5b" font-size="13" font-weight="650" letter-spacing="1.2" text-anchor="end">OUTPUT</text>
+    <text x="1046" y="205" fill="#e6edf7" font-size="13" font-weight="650" letter-spacing="1.2">INPUT</text>
+  </g>
+</svg>
