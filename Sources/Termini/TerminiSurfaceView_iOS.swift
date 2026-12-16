@@ -494,9 +494,9 @@ public final class SurfaceContainerView: UIView, UIKeyInput, UITextInputTraits, 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.applyBindingAction(action)
-            guard self.surface != nil else { return }
-            ghostty_surface_refresh(self.surface)
-            ghostty_surface_draw(self.surface)
+            guard let surface = self.surface else { return }
+            ghostty_surface_refresh(surface)
+            ghostty_surface_draw(surface)
             self.reportSizeIfNeeded()
             self.reportDiagnostics()
         }

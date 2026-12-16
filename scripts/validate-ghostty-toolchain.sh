@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
-# Build the pinned engine against an unmodified Xcode 26.3 SDK in a clean checkout.
+# Build the pinned engine against an unmodified Xcode 27 SDK in a clean checkout.
+# The exact Xcode build goes into provenance.json; hosted runners carry 27.2.
 # Does not install a framework or change the selected system developer directory.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PATCH_DIR="${REPO_ROOT}/patches/ghostty/0.2.0"
+GHOSTTY_COMMIT=86836ac85f02af3443454f0731b176b1b73211bf
 SOURCE_DIR="$(cd "${1:?usage: $0 CLEAN_GHOSTTY_SOURCE EVIDENCE_DIR}" && pwd)"
 mkdir -p "${2:?usage: $0 CLEAN_GHOSTTY_SOURCE EVIDENCE_DIR}"
 EVIDENCE_DIR="$(cd "$2" && pwd)"
-export SOURCE_DIR EVIDENCE_DIR REPO_ROOT
+export SOURCE_DIR EVIDENCE_DIR REPO_ROOT PATCH_DIR
 exec > >(tee "${EVIDENCE_DIR}/validation.log") 2>&1
 
 [[ "$(uname -m)" == arm64 ]]
-[[ "$(zig version)" == 0.15.2 ]]
+[[ "$(zig version)" == 0.17.1 ]]
 [[ "$(command -v xcrun)" == /usr/bin/xcrun ]]
 [[ -n "${DEVELOPER_DIR:-}" ]]
-[[ "$(/usr/bin/xcodebuild -version)" == $'Xcode 26.3\nBuild version 17C529' ]]
-[[ "$(git -C "${SOURCE_DIR}" rev-parse HEAD)" == 07d31666e73bce337b9cece60a884c67fe8906f4 ]]
+[[ "$(/usr/bin/xcodebuild -version | head -1)" == "Xcode 27."* ]]
+[[ "$(git -C "${SOURCE_DIR}" rev-parse HEAD)" == "${GHOSTTY_COMMIT}" ]]
 [[ -z "$(git -C "${SOURCE_DIR}" status --porcelain)" ]]
 [[ ! -d "${SOURCE_DIR}/.zig-cache" && ! -d "${SOURCE_DIR}/macos/GhosttyKit.xcframework" ]]
 unset SDKROOT
@@ -32,7 +35,7 @@ zig version
 
 # A fresh local cache ensures the build runner is linked with this toolchain.
 export ZIG_LOCAL_CACHE_DIR="${SOURCE_DIR}/.zig-cache"
-for patch in "${REPO_ROOT}"/patches/ghostty/0.1.6/*.patch; do
+for patch in "${PATCH_DIR}"/*.patch; do
   git -C "${SOURCE_DIR}" apply --check "${patch}"
   git -C "${SOURCE_DIR}" apply "${patch}"
 done
@@ -43,12 +46,12 @@ done
     -Dxcframework-target=native
 )
 
-# Verify the two new C exports and package the exact bytes for local runtime checks.
+# Verify Termini's C exports and package the exact bytes for local runtime checks.
 FRAMEWORK="${SOURCE_DIR}/macos/GhosttyKit.xcframework"
-LIBRARY="${FRAMEWORK}/macos-arm64/libghostty-internal-fat.a"
+LIBRARY="${FRAMEWORK}/macos-arm64/libghostty-internal.a"
 [[ "$(/usr/bin/lipo -archs "${LIBRARY}")" == arm64 ]]
 /usr/bin/nm -gU "${LIBRARY}" > "${EVIDENCE_DIR}/symbols.txt"
-for symbol in ghostty_surface_new_with_frame_export ghostty_surface_request_frame_export; do
+for symbol in ghostty_surface_new_with_frame_export ghostty_surface_request_frame_export ghostty_surface_process_output; do
   grep -q " T _${symbol}$" "${EVIDENCE_DIR}/symbols.txt"
 done
 /usr/bin/tar -czf "${EVIDENCE_DIR}/GhosttyKit.xcframework.tar.gz" -C "${SOURCE_DIR}/macos" GhosttyKit.xcframework
@@ -75,8 +78,8 @@ result = {
     'zig': output('zig', 'version'),
     'metal': output('/usr/bin/xcrun', 'metal', '--version'),
     'sdkOverlay': False,
-    'patches': [{'name': p.name, 'sha256': sha(p)} for p in sorted((root / 'patches/ghostty/0.1.6').glob('*.patch'))],
-    'librarySHA256': sha(framework / 'macos-arm64/libghostty-internal-fat.a'),
+    'patches': [{'name': p.name, 'sha256': sha(p)} for p in sorted(pathlib.Path(os.environ['PATCH_DIR']).glob('*.patch'))],
+    'librarySHA256': sha(framework / 'macos-arm64/libghostty-internal.a'),
     'archiveSHA256': sha(evidence / 'GhosttyKit.xcframework.tar.gz'),
 }
 (evidence / 'provenance.json').write_text(json.dumps(result, indent=2) + '\n')

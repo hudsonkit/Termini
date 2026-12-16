@@ -4,7 +4,10 @@ import GhosttyKit
 
 final class TerminiTerminalAppearanceTests: XCTestCase {
     private enum GhosttyTestBootstrap {
-        static let initializeResult: Int32 = ghostty_init(0, nil)
+        static let initializeResult: Int32 = {
+            var noArguments: [UnsafeMutablePointer<CChar>?] = [nil]
+            return ghostty_init(0, &noArguments)
+        }()
     }
 
     private func makeBaseConfig() -> ghostty_config_t {
@@ -18,6 +21,10 @@ final class TerminiTerminalAppearanceTests: XCTestCase {
     }
 
     private func fontSize(from config: ghostty_config_t?) -> Float {
+        guard let config else {
+            XCTFail("Expected a Ghostty config.")
+            return 0
+        }
         var fontSize: Float = 0
         let success = ghostty_config_get(config, &fontSize, "font-size", UInt("font-size".utf8.count))
         XCTAssertTrue(success)
@@ -25,22 +32,22 @@ final class TerminiTerminalAppearanceTests: XCTestCase {
     }
 
     private func fontFamilies(from config: ghostty_config_t?) -> [String] {
+        guard let config else { return [] }
         let count = Int(ghostty_config_font_family_count(config))
         return (0..<count).compactMap { index in
-            guard let value = ghostty_config_font_family_get(config, UInt32(index)) else {
-                return nil
-            }
-            return String(cString: value)
+            String(cString: ghostty_config_font_family_get(config, UInt32(index)))
         }
     }
 
     private func color(_ key: String, from config: ghostty_config_t?) -> UInt32? {
+        guard let config else { return nil }
         var value = ghostty_config_color_s()
         guard ghostty_config_get(config, &value, key, UInt(key.utf8.count)) else { return nil }
         return UInt32(value.r) << 16 | UInt32(value.g) << 8 | UInt32(value.b)
     }
 
     private func paletteColor(_ index: Int, from config: ghostty_config_t?) -> UInt32? {
+        guard let config else { return nil }
         var palette = ghostty_config_palette_s()
         guard ghostty_config_get(config, &palette, "palette", UInt("palette".utf8.count)) else { return nil }
         let value = withUnsafeBytes(of: &palette.colors) { raw in
@@ -78,7 +85,7 @@ final class TerminiTerminalAppearanceTests: XCTestCase {
         )
         defer { ghostty_config_free(config) }
 
-        XCTAssertEqual(ghostty_config_diagnostics_count(config), 0)
+        XCTAssertEqual(config.map { ghostty_config_diagnostics_count($0) }, 0)
         XCTAssertEqual(color("background", from: config), 0x0D1321)
         XCTAssertEqual(color("foreground", from: config), 0xE6EDF7)
         XCTAssertEqual(paletteColor(1, from: config), 0xFF6B6B)

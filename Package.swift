@@ -18,16 +18,17 @@ let packageRoot = packageRootCandidates.first(where: {
 let localGhosttyKitRelativePath = "vendor/ghostty/macos/GhosttyKit.xcframework"
 let localGhosttyKitAbsolutePath = packageRoot.appending(path: localGhosttyKitRelativePath).path
 let bundledGhosttyKitExists = fileManager.fileExists(atPath: localGhosttyKitAbsolutePath)
-// 0.1.6 tracks Ghostty main (07d31666e, Jun 2026) plus Termini embedding
+// 0.2.0 tracks Ghostty main (86836ac85, Dec 2026) plus Termini embedding
 // APIs (`write_to_host_cb`, `ghostty_surface_process_output`, font config
-// setters). Upstream already includes the iOS Metal surface-attach fixes.
+// setters) and the iOS build upstream removed. This base carries the libxev
+// fix that wakes Ghostty's threads on iOS. See patches/ghostty/0.2.0.
 //
 // Local development: drop the rebuilt xcframework into
 // `vendor/ghostty/macos/GhosttyKit.xcframework` and the local-vendor
 // preference above will use it. The URL below is consumed when no local
 // vendor is present (CI, downstream packages).
-let releaseGhosttyKitURL = "https://github.com/arach/Termini/releases/download/ghosttykit-0.1.6/GhosttyKit.xcframework.zip"
-let releaseGhosttyKitChecksum = "7265c68e6e2120d8e3ed9bd9299177f6de9312fde492f7923e2af67b23ba1339"
+let releaseGhosttyKitURL = "https://github.com/arach/Termini/releases/download/ghosttykit-0.2.0/GhosttyKit.xcframework.zip"
+let releaseGhosttyKitChecksum = "e27ce09e65d8346e27e43c5df3c0e4158cdacf4d18668654e386f709b8e87739"
 
 let ghosttyKitTarget: Target =
     if bundledGhosttyKitExists {

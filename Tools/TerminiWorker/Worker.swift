@@ -333,7 +333,8 @@ private final class Listener: NSObject, NSXPCListenerDelegate {
 @main struct TerminalWorkerMain {
     static func main() {
         _ = NSApplication.shared
-        guard ghostty_init(0, nil) == GHOSTTY_SUCCESS else { exit(1) }
+        var noArguments: [UnsafeMutablePointer<CChar>?] = [nil]
+        guard ghostty_init(0, &noArguments) == GHOSTTY_SUCCESS else { exit(1) }
         let listener = NSXPCListener.service(), delegate = Listener()
         listener.delegate = delegate
         withExtendedLifetime(delegate) { listener.resume(); RunLoop.main.run() }

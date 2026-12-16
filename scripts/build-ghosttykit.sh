@@ -10,7 +10,7 @@ GHOSTTY_REPO="${GHOSTTY_REPO:-https://github.com/ghostty-org/ghostty.git}"
 GHOSTTY_REF="${GHOSTTY_REF:-}"
 GHOSTTY_OPTIMIZE="${GHOSTTY_OPTIMIZE:-ReleaseFast}"
 GHOSTTY_XCFRAMEWORK_TARGET="${GHOSTTY_XCFRAMEWORK_TARGET:-universal}"
-GHOSTTY_PATCH_DIR="${GHOSTTY_PATCH_DIR:-${REPO_ROOT}/patches/ghostty/0.1.6}"
+GHOSTTY_PATCH_DIR="${GHOSTTY_PATCH_DIR:-${REPO_ROOT}/patches/ghostty/0.2.0}"
 SHOULD_FETCH=0
 
 usage() {
@@ -144,6 +144,12 @@ esac
 
 require_cmd git
 require_cmd zig
+
+# Ghostty at this base declares minimum_zig_version 0.17.0.
+case "$(zig version)" in
+  0.17.*) ;;
+  *) echo "error: Ghostty needs Zig 0.17; found $(zig version)" >&2; exit 1 ;;
+esac
 
 ensure_checkout
 update_checkout
