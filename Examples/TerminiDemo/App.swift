@@ -3,6 +3,12 @@ import Termini
 
 @main
 struct TerminiDemoApp: App {
+    @AppStorage("demoStyle") private var style: DemoStyle = .ink
+
+    init() {
+        DemoFonts.register()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -16,6 +22,17 @@ struct TerminiDemoApp: App {
         }
         // No title bar: the terminal theme colors the whole window.
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1000, height: 660)
+        .defaultSize(width: 920, height: 600)
+        .commands {
+            CommandMenu("Style") {
+                Picker("Style", selection: $style) {
+                    ForEach(DemoStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+        }
     }
 }

@@ -1,0 +1,18 @@
+# Ghostty settings that TerminiTerminalAppearance has no property for.
+# Termini loads this file after the theme, through extraConfigFilePaths.
+
+# Even padding around the grid, in points. Balance splits the space left
+# over from whole cells across all four edges.
+window-padding-x = 18
+window-padding-y = 14
+window-padding-balance = true
+
+# A little more line height than the font's own.
+adjust-cell-height = 12%
+
+cursor-style = block
+cursor-style-blink = false
+
+# Ghostty draws ligatures for "->" and "!=" by default. Show the literal
+# characters, because the sample code is Swift.
+font-feature = -calt

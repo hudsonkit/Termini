@@ -110,7 +110,9 @@ let package = Package(
         .executableTarget(
             name: "TerminiDemo",
             dependencies: ["Termini"],
-            path: "Examples/TerminiDemo"
+            path: "Examples/TerminiDemo",
+            exclude: ["NOTICE.md"],
+            resources: [.copy("Fonts"), .copy("Ghostty")]
         ),
         .testTarget(
             name: "TerminiTests",
