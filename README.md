@@ -80,7 +80,7 @@ In a `Package.swift`, add the package and the products that you need:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/arach/Termini.git", from: "0.1.0")
+    .package(url: "https://github.com/arach/Termini.git", from: "0.2.0")
 ],
 targets: [
     .target(
@@ -93,11 +93,6 @@ targets: [
     )
 ]
 ```
-
-> [!NOTE]
-> GhosttyKit 0.2.0 and `TerminiWorker` are on `main`. They are not in a tagged
-> version yet; the latest tag is `0.1.2`. To use them now, depend on
-> `branch: "main"`.
 
 ### Choose products
 
@@ -404,6 +399,11 @@ framework there:
 ./scripts/install-ghosttykit.sh /path/to/GhosttyKit.xcframework
 ```
 
+SwiftPM caches the evaluated manifest. If you remove `vendor/` and the build
+fails with `local binary target 'GhosttyKit' ... does not contain a binary
+artifact`, build once with `swift build --manifest-cache none` to read the
+manifest again.
+
 To build GhosttyKit from source, change the patches or publish a release, see
 [Build GhosttyKit](docs/building-ghosttykit.md).
 
@@ -430,13 +430,20 @@ Package.swift     Products, targets and the GhosttyKit binary target
 
 ## History
 
+- Termini 0.2.0 moves to GhosttyKit 0.2.0 (Ghostty `86836ac85` with the iOS
+  build restored) and adds `TerminiWorker`. Termini now loads a theme into
+  Ghostty's config, so a program that resets its colors returns to the theme.
+  Termini no longer ships theme presets: `midnightBloom`, `emberGlow`,
+  `jadeNight`, `paperLantern`, `blueprint` and `presets` were removed. To
+  upgrade from 0.1.x, define your own `TerminiTerminalTheme` (see
+  [Theme and fonts](#theme-and-fonts)).
 - Termini was named `TermBridgeKit` until version 0.1.0. A few environment
   variables still use the `TERMBRIDGEKIT_` prefix. GhosttyKit releases are
   published in this repository as `ghosttykit-<version>`.
-- TermBridgeKit 0.2.0 moved SSH into its own product, now `TerminiSSH`, so a
-  macOS app with only a local shell does not carry SwiftNIO or NIOSSH. No
-  renderer or SSH type was removed. SSH code from before the split needs one more line,
-  `import TerminiSSH`.
+- Before the rename, TermBridgeKit 0.2.0 moved SSH into its own product, now
+  `TerminiSSH`, so a macOS app with only a local shell does not carry SwiftNIO
+  or NIOSSH. No renderer or SSH type was removed. SSH code from before the
+  split needs one more line, `import TerminiSSH`.
 
 ## License
 
