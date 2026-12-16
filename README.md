@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/assets/termini-demo.png" width="985" alt="The TerminiDemo app on macOS. Its Termini terminal view runs tmux with vim editing a SwiftUI file, the theme's 16 ANSI colors and a true-color gradient, and a tmux clock.">
+</p>
+
 # Termini
 
 Termini puts Ghostty's terminal in your SwiftUI app on macOS and iOS, and keeps
