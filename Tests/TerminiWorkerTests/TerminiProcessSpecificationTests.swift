@@ -33,6 +33,33 @@ final class TerminiProcessSpecificationTests: XCTestCase {
         }
     }
 
+    func testThemeBecomesColorLinesOnly() throws {
+        let theme = TerminiWorkerTheme(background: "#0D1321", foreground: "#e6edf7", cursor: "#6CE5B1",
+                                       selectionBackground: "#22304A", palette: ["#000000", "#FF6B6B"])
+        XCTAssertEqual(theme.configurationText, """
+        background = #0D1321
+        foreground = #e6edf7
+        cursor-color = #6CE5B1
+        selection-background = #22304A
+        palette = 0=#000000
+        palette = 1=#FF6B6B
+
+        """)
+        let spec = TerminiProcessSpecification(theme: theme)
+        XCTAssertEqual(try JSONDecoder().decode(TerminiProcessSpecification.self, from: JSONEncoder().encode(spec)), spec)
+        XCTAssertEqual(spec.version, 1)
+    }
+
+    func testThemeRejectsAnythingButHexColors() {
+        for color in ["red", "#12345", "#1234567", "#GGGGGG", " #123456", "#123456\nfont-family = X", "#12345\0"] {
+            XCTAssertNil(TerminiWorkerTheme(background: color, foreground: "#FFFFFF").configurationText, color)
+            XCTAssertNil(TerminiWorkerTheme(background: "#000000", foreground: "#FFFFFF", cursor: color).configurationText, color)
+            XCTAssertNil(TerminiWorkerTheme(background: "#000000", foreground: "#FFFFFF", palette: [color]).configurationText, color)
+        }
+        XCTAssertNil(TerminiWorkerTheme(background: "#000000", foreground: "#FFFFFF",
+                                        palette: Array(repeating: "#000000", count: 17)).configurationText)
+    }
+
     func testFontRegistrationRejectsNonSystemAndTraversalPaths() {
         for path in ["/Users/test/Fonts/custom.otf", "/System/Library/Fonts/../../../Users/test/Fonts/custom.otf", "/System/Library/Fonts/file.conf", "SF-Mono-Light.otf", "/System/Library/Fonts/a\0.ttf"] {
             XCTAssertFalse(TerminiSystemFonts.isAllowedFilePath(path), path)

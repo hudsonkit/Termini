@@ -42,13 +42,15 @@ public struct TerminiProcessSpecification: Codable, Equatable, Sendable {
     public var fontStyle: String?
     /// Installed system font files to register only in the worker process.
     public var fontFilePaths: [String]?
+    /// Colors for the terminal. Without one the worker uses Ghostty's defaults.
+    public var theme: TerminiWorkerTheme?
     public var version = TerminiWorkerWire.version
     public init(executable: String = "/bin/zsh", arguments: [String] = ["-l"], environment: [String: String] = [:],
                 workingDirectory: String = NSHomeDirectory(), fontFamily: String = "Menlo", fontSize: Double = 14,
-                fontStyle: String? = nil, fontFilePaths: [String]? = nil) {
+                fontStyle: String? = nil, fontFilePaths: [String]? = nil, theme: TerminiWorkerTheme? = nil) {
         self.executable = executable; self.arguments = arguments; self.environment = environment
         self.workingDirectory = workingDirectory; self.fontFamily = fontFamily; self.fontSize = fontSize
-        self.fontStyle = fontStyle; self.fontFilePaths = fontFilePaths
+        self.fontStyle = fontStyle; self.fontFilePaths = fontFilePaths; self.theme = theme
     }
 
     public static func isValidFontStyle(_ style: String) -> Bool {
@@ -57,6 +59,48 @@ public struct TerminiProcessSpecification: Codable, Equatable, Sendable {
         return bytes.allSatisfy {
             (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) || (0x61...0x7A).contains($0) || $0 == 0x20
         }
+    }
+}
+
+/// Terminal colors, each written `#RRGGBB`. The worker loads them into Ghostty's
+/// config, so a program that resets its colors returns to these and not to
+/// Ghostty's defaults. A host converts its own theme type into this one.
+public struct TerminiWorkerTheme: Codable, Equatable, Sendable {
+    public var background: String
+    public var foreground: String
+    public var cursor: String?
+    public var selectionBackground: String?
+    public var selectionForeground: String?
+    /// ANSI colors from 0, at most 16.
+    public var palette: [String]
+
+    public init(background: String, foreground: String, cursor: String? = nil,
+                selectionBackground: String? = nil, selectionForeground: String? = nil, palette: [String] = []) {
+        self.background = background; self.foreground = foreground; self.cursor = cursor
+        self.selectionBackground = selectionBackground; self.selectionForeground = selectionForeground
+        self.palette = palette
+    }
+
+    public static func isValidColor(_ value: String) -> Bool {
+        let bytes = Array(value.utf8)
+        guard bytes.count == 7, bytes[0] == 0x23 else { return false }
+        return bytes.dropFirst().allSatisfy {
+            (0x30...0x39).contains($0) || (0x41...0x46).contains($0) || (0x61...0x66).contains($0)
+        }
+    }
+
+    /// The Ghostty config lines for these colors, or nil when a color is not
+    /// `#RRGGBB` or the palette has more than 16 entries. Only valid colors
+    /// reach the config, so a theme cannot add other settings.
+    public var configurationText: String? {
+        let optional = [cursor, selectionBackground, selectionForeground].compactMap { $0 }
+        guard palette.count <= 16, ([background, foreground] + optional + palette).allSatisfy(Self.isValidColor) else { return nil }
+        var lines = ["background = \(background)", "foreground = \(foreground)"]
+        if let cursor { lines.append("cursor-color = \(cursor)") }
+        if let selectionBackground { lines.append("selection-background = \(selectionBackground)") }
+        if let selectionForeground { lines.append("selection-foreground = \(selectionForeground)") }
+        lines += palette.enumerated().map { "palette = \($0.offset)=\($0.element)" }
+        return lines.joined(separator: "\n") + "\n"
     }
 }
 

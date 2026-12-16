@@ -68,6 +68,7 @@ private final class Terminal {
               specification.arguments.allSatisfy({ !$0.contains("\0") }),
               specification.environment.allSatisfy({ !$0.key.contains("=") && !$0.key.contains("\0") && !$0.value.contains("\0") }),
               specification.fontStyle.map(TerminiProcessSpecification.isValidFontStyle) ?? true,
+              specification.theme.map({ $0.configurationText != nil }) ?? true,
               specification.fontFilePaths.map(TerminiSystemFonts.register) ?? true,
               let device = MTLCreateSystemDefaultDevice(), let pool = ExportPool(width: 640, height: 400, device: device) else {
             throw NSError(domain: "Terminal specification or pixel budget", code: 1)
@@ -77,8 +78,14 @@ private final class Terminal {
         guard let config else { throw NSError(domain: "Terminal configuration", code: 1) }
         ghostty_config_set_font_size(config, Float(specification.fontSize))
         _ = specification.fontFamily.withCString { ghostty_config_set_font_family(config, $0, UInt(specification.fontFamily.utf8.count)) }
-        if let style = specification.fontStyle, !Self.loadFontStyle(style, into: config) {
+        if let style = specification.fontStyle,
+           !TerminiProcessSpecification.isValidFontStyle(style) || !Self.load("font-style = \(style)\n", into: config) {
             stop(); throw NSError(domain: "Terminal font style", code: 1)
+        }
+        if let theme = specification.theme {
+            guard let text = theme.configurationText, Self.load(text, into: config) else {
+                stop(); throw NSError(domain: "Terminal theme", code: 1)
+            }
         }
         ghostty_config_finalize(config)
         var runtime = ghostty_runtime_config_s(userdata: Unmanaged.passUnretained(self).toOpaque(), supports_selection_clipboard: false,
@@ -189,13 +196,14 @@ private final class Terminal {
         if next.visible { ghostty_surface_request_frame_export(surface) }
         return nil
     }
-    private static func loadFontStyle(_ style: String, into config: ghostty_config_t) -> Bool {
-        guard TerminiProcessSpecification.isValidFontStyle(style) else { return false }
-        let path = (NSTemporaryDirectory() as NSString).appendingPathComponent("termini-font-style-\(UUID().uuidString).conf")
+    /// Loads config lines the worker built from validated values, and fails if
+    /// Ghostty reports any problem with them.
+    private static func load(_ text: String, into config: ghostty_config_t) -> Bool {
+        let path = (NSTemporaryDirectory() as NSString).appendingPathComponent("termini-config-\(UUID().uuidString).conf")
         let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { return false }
         defer { unlink(path) }
-        let bytes = Array("font-style = \(style)\n".utf8)
+        let bytes = Array(text.utf8)
         let written = bytes.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
         let closeResult = close(descriptor)
         guard written == bytes.count, closeResult == 0 else { return false }

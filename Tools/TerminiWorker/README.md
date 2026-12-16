@@ -72,6 +72,9 @@ panes.
 
 ## Limits
 
-The worker takes the font at session start; runtime font and theme changes are
-not wired through yet. Full terminal-content accessibility is still to do. IME
+The worker takes the font and theme at session start (`fontFamily`,
+`fontSize`, `fontStyle` and `theme` in `TerminiProcessSpecification`). A theme
+is `#RRGGBB` colors that the worker loads into Ghostty's config, so a program
+that resets its colors returns to the theme. Changing either while a session
+runs is not wired through yet. Full terminal-content accessibility is still to do. IME
 candidate windows anchor to the view, not the cursor.
