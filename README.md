@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/termini-demo.png" width="994" alt="The TerminiDemo app on macOS in its Midnight Bloom theme. A status row shows the running shell and its 121 by 36 grid. The Termini terminal view runs tmux with vim editing a SwiftUI file, the theme's 16 ANSI colors and a true-color gradient, and a tmux clock.">
+  <img src=".github/assets/termini-demo.png" width="918" alt="The TerminiDemo app on macOS in its Paper style, the Flexoki Light theme with IBM Plex Mono. In the Termini terminal view, vim edits a SwiftUI file that sets the theme and font through TerminiTerminalAppearance. A second pane shows the theme name, the font and the 16 ANSI colors.">
 </p>
 
 # Termini
@@ -344,6 +344,12 @@ macOS, a local login shell in a window:
 ```sh
 swift run TerminiDemo
 ```
+
+The window opens in its Paper style: the Flexoki Light theme with IBM Plex Mono.
+The Style menu switches to Ink (Flexoki Dark, Geist Mono) or Dragon (Kanagawa
+Dragon, Ghostty's built-in JetBrains Mono). To open in one of them, pass
+`-demoStyle ink` or `-demoStyle dragon`. Font and theme licenses are in
+[`Examples/TerminiDemo/NOTICE.md`](Examples/TerminiDemo/NOTICE.md).
 
 iOS, an SSH client: generate the Xcode project with
 [XcodeGen](https://github.com/yonaskolb/XcodeGen), then run the

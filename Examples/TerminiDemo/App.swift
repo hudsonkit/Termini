@@ -3,7 +3,7 @@ import Termini
 
 @main
 struct TerminiDemoApp: App {
-    @AppStorage("demoStyle") private var style: DemoStyle = .ink
+    @AppStorage("demoStyle") private var style: DemoStyle = .paper
 
     init() {
         DemoFonts.register()

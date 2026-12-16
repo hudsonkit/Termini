@@ -6,10 +6,11 @@ import Termini
 /// One look for the demo window: a theme, a font and a few Ghostty settings,
 /// all passed to the terminal through `TerminiTerminalAppearance`.
 ///
-/// Pick one in the Style menu, or launch with `-demoStyle paper`.
+/// Paper is the default. Pick another in the Style menu, or launch with
+/// `-demoStyle ink`.
 enum DemoStyle: String, CaseIterable, Identifiable {
-    case ink
     case paper
+    case ink
     case dragon
 
     var id: String { rawValue }

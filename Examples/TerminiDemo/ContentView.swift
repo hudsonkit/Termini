@@ -3,7 +3,7 @@ import SwiftUI
 import Termini
 
 struct ContentView: View {
-    @AppStorage("demoStyle") private var style: DemoStyle = .ink
+    @AppStorage("demoStyle") private var style: DemoStyle = .paper
     @State private var workspace = TerminiLocalPTYWorkspace()
     @State private var didStart = false
 
