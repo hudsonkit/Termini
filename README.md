@@ -51,7 +51,7 @@ demos, and go deeper.
 - 🖥️ **A terminal as a SwiftUI `View`** — `TerminiTerminalView(controller:)`, drop it anywhere.
 - 🐚 **Local shell on macOS** — `TerminiLocalPTYWorkspace` runs a `forkpty`-backed login shell.
 - 🔌 **SSH on macOS + iOS** — `TerminiSSHWorkspace` over SwiftNIO/NIOSSH, with trust-on-first-use host keys.
-- 🎨 **Themes & fonts** — `TerminiTerminalAppearance` for reusable color/font profiles.
+- 🎨 **Themes & fonts** — `TerminiTerminalAppearance` applies the colors and fonts you give it through Ghostty's config. Termini ships no themes; the host app defines them.
 - 📋 **System clipboard writes on macOS** — OSC 52 writes text when the Ghostty policy allows it.
 - 🔗 **Clickable links** — open detected URLs and OSC 8 hyperlinks with the platform's default app.
 - 🧩 **Bring-your-own transport** — wire `TerminiTerminalController` to any byte stream you like.
@@ -188,11 +188,22 @@ TerminiTerminalView(
 )
 ```
 
-…or build a reusable theme/font profile:
+…or pass a theme and fonts. Termini ships no themes: the host defines the
+colors, and Termini loads them into Ghostty's config, so a program that resets
+its colors returns to your theme.
 
 ```swift
+let theme = TerminiTerminalTheme(
+    id: "my-theme",
+    name: "My Theme",
+    colorScheme: .dark,
+    background: .init(hex: 0x0D1321),
+    foreground: .init(hex: 0xE6EDF7),
+    cursor: .init(hex: 0xFF8A5B),
+    ansiPalette: myPalette // 16 colors
+)
 let appearance = TerminiTerminalAppearance(
-    theme: .midnightBloom,
+    theme: theme,
     fontSize: 13,
     fontFamily: "SF Mono"
 )

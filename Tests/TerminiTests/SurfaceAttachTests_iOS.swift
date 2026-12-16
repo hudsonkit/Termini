@@ -23,7 +23,7 @@ final class SurfaceAttachTests_iOS: XCTestCase {
     @MainActor
     func testTerminalViewMountsWithoutCrashing() {
         let controller = TerminiTerminalController()
-        let appearance = TerminiTerminalAppearance(theme: .midnightBloom)
+        let appearance = TerminiTerminalAppearance(theme: .fixture)
         let terminalView = TerminiTerminalView(
             controller: controller,
             showsSystemKeyboard: false,
@@ -51,7 +51,7 @@ final class SurfaceAttachTests_iOS: XCTestCase {
         let terminalView = TerminiTerminalView(
             controller: controller,
             showsSystemKeyboard: false,
-            appearance: TerminiTerminalAppearance(theme: .midnightBloom)
+            appearance: TerminiTerminalAppearance(theme: .fixture)
         )
 
         let host = UIHostingController(rootView: terminalView)

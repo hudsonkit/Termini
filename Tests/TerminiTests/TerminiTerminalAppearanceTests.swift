@@ -34,27 +34,93 @@ final class TerminiTerminalAppearanceTests: XCTestCase {
         }
     }
 
-    func testPresetThemesShipWithCompleteAnsiPalettes() {
-        for theme in TerminiTerminalTheme.presets {
-            XCTAssertEqual(theme.ansiPalette.count, 16, "\(theme.name) should expose a full ANSI palette.")
+    private func color(_ key: String, from config: ghostty_config_t?) -> UInt32? {
+        var value = ghostty_config_color_s()
+        guard ghostty_config_get(config, &value, key, UInt(key.utf8.count)) else { return nil }
+        return UInt32(value.r) << 16 | UInt32(value.g) << 8 | UInt32(value.b)
+    }
+
+    private func paletteColor(_ index: Int, from config: ghostty_config_t?) -> UInt32? {
+        var palette = ghostty_config_palette_s()
+        guard ghostty_config_get(config, &palette, "palette", UInt("palette".utf8.count)) else { return nil }
+        let value = withUnsafeBytes(of: &palette.colors) { raw in
+            raw.bindMemory(to: ghostty_config_color_s.self)[index]
         }
+        return UInt32(value.r) << 16 | UInt32(value.g) << 8 | UInt32(value.b)
     }
 
-    func testApplyEscapeSequenceIncludesCoreDynamicColorsAndAnsiPalette() {
-        let theme = TerminiTerminalTheme.midnightBloom
-        let sequence = theme.applyEscapeSequence
+    func testThemeConfigTextListsColorsAndFullPalette() {
+        let text = TerminiTerminalTheme.fixture.ghosttyConfigText
 
-        XCTAssertTrue(sequence.contains("\u{1B}]10;rgb:E6E6/EDED/F7F7\u{07}"))
-        XCTAssertTrue(sequence.contains("\u{1B}]11;rgb:0D0D/1313/2121\u{07}"))
-        XCTAssertTrue(sequence.contains("\u{1B}]12;rgb:FFFF/8A8A/5B5B\u{07}"))
-        XCTAssertTrue(sequence.contains("\u{1B}]4;15;rgb:FFFF/FFFF/FFFF\u{07}"))
+        XCTAssertTrue(text.contains("background = #0D1321\n"))
+        XCTAssertTrue(text.contains("foreground = #E6EDF7\n"))
+        XCTAssertTrue(text.contains("cursor-color = #FF8A5B\n"))
+        XCTAssertTrue(text.contains("selection-background = #243B53\n"))
+        XCTAssertTrue(text.contains("palette = 0=#172033\n"))
+        XCTAssertTrue(text.contains("palette = 15=#FFFFFF\n"))
     }
 
-    func testResetEscapeSequenceResetsDynamicColorsAndPalette() {
-        XCTAssertEqual(
-            TerminiTerminalTheme.resetEscapeSequence,
-            "\u{1B}]104\u{07}\u{1B}]110\u{07}\u{1B}]111\u{07}\u{1B}]112\u{07}\u{1B}]117\u{07}\u{1B}]119\u{07}"
+    func testThemeConfigFileIsStableForTheSameTheme() {
+        let first = TerminiThemeConfigFile.path(for: .fixture)
+        let second = TerminiThemeConfigFile.path(for: .fixture)
+
+        XCTAssertNotNil(first)
+        XCTAssertEqual(first, second)
+    }
+
+    func testConfigFactoryAppliesThemeAsConfigDefaults() {
+        let baseConfig = makeBaseConfig()
+        defer { ghostty_config_free(baseConfig) }
+
+        let config = TerminiGhosttyConfigFactory.makeConfig(
+            baseConfig: baseConfig,
+            appearance: .init(theme: .fixture)
         )
+        defer { ghostty_config_free(config) }
+
+        XCTAssertEqual(ghostty_config_diagnostics_count(config), 0)
+        XCTAssertEqual(color("background", from: config), 0x0D1321)
+        XCTAssertEqual(color("foreground", from: config), 0xE6EDF7)
+        XCTAssertEqual(paletteColor(1, from: config), 0xFF6B6B)
+        XCTAssertEqual(paletteColor(15, from: config), 0xFFFFFF)
+    }
+
+    func testConfigFactoryReturnsToBaseColorsWhenThemeIsCleared() {
+        let baseConfig = makeBaseConfig()
+        defer { ghostty_config_free(baseConfig) }
+        let baseBackground = color("background", from: baseConfig)
+
+        let themed = TerminiGhosttyConfigFactory.makeConfig(
+            baseConfig: baseConfig,
+            appearance: .init(theme: .fixture)
+        )
+        defer { ghostty_config_free(themed) }
+        let cleared = TerminiGhosttyConfigFactory.makeConfig(
+            baseConfig: baseConfig,
+            appearance: .default
+        )
+        defer { ghostty_config_free(cleared) }
+
+        XCTAssertNotEqual(color("background", from: themed), baseBackground)
+        XCTAssertEqual(color("background", from: cleared), baseBackground)
+    }
+
+    func testHostConfigFilesOverrideTheTheme() throws {
+        let baseConfig = makeBaseConfig()
+        defer { ghostty_config_free(baseConfig) }
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("termini-host-override-\(UUID().uuidString).ghostty")
+        try "background = #123456\n".write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let config = TerminiGhosttyConfigFactory.makeConfig(
+            baseConfig: baseConfig,
+            appearance: .init(theme: .fixture, extraConfigFilePaths: [file.path])
+        )
+        defer { ghostty_config_free(config) }
+
+        XCTAssertEqual(color("background", from: config), 0x123456)
+        XCTAssertEqual(color("foreground", from: config), 0xE6EDF7)
     }
 
     func testConfigFactoryAppliesFontSizeAndFontFamilyOverrides() {

@@ -413,27 +413,25 @@ public final class SurfaceContainerView: UIView, UIKeyInput, UITextInputTraits, 
         guard let surface else { return }
         var canCommitAppearanceState = true
 
-        if force || lastAppliedAppearance.theme != terminalAppearance.theme {
-            if let theme = terminalAppearance.theme {
-                ghostty_surface_set_color_scheme(surface, theme.ghosttyColorScheme)
-                processRemoteOutput(Data(theme.applyEscapeSequence.utf8))
-            } else if lastAppliedAppearance.theme != nil {
-                ghostty_surface_set_color_scheme(surface, ambientGhosttyColorScheme)
-                processRemoteOutput(Data(TerminiTerminalTheme.resetEscapeSequence.utf8))
-            } else if force {
-                ghostty_surface_set_color_scheme(surface, ambientGhosttyColorScheme)
-            }
+        let themeChanged = lastAppliedAppearance.theme != terminalAppearance.theme
+        if force || themeChanged {
+            ghostty_surface_set_color_scheme(
+                surface,
+                terminalAppearance.theme?.ghosttyColorScheme ?? ambientGhosttyColorScheme
+            )
         }
 
         let fontSizeChanged = lastAppliedAppearance.fontSize != terminalAppearance.fontSize
         let fontFamilyChanged = lastAppliedAppearance.fontFamily != terminalAppearance.fontFamily
         let extraConfigFilePathsChanged = lastAppliedAppearance.extraConfigFilePaths
             != terminalAppearance.extraConfigFilePaths
-        let shouldApplyFontConfig = fontSizeChanged
+        let shouldApplyConfig = themeChanged
+            || fontSizeChanged
             || fontFamilyChanged
             || extraConfigFilePathsChanged
+            || (force && terminalAppearance.hasConfigOverride)
 
-        if shouldApplyFontConfig {
+        if shouldApplyConfig {
             guard let config = runtime.makeSurfaceConfig(for: terminalAppearance) else {
                 canCommitAppearanceState = false
                 return
