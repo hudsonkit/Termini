@@ -1,11 +1,13 @@
 <p align="center">
+  <img src=".github/assets/termini-banner.svg" width="918" alt="Termini. Embed Ghostty's terminal in your macOS and iOS apps.">
+</p>
+
+<p align="center">
   <img src=".github/assets/termini-demo.png" width="918" alt="The TerminiDemo app on macOS in its Paper style, the Flexoki Light theme with IBM Plex Mono. In the Termini terminal view, vim edits a SwiftUI file that sets the theme and font through TerminiTerminalAppearance. A second pane shows the theme name, the font and the 16 ANSI colors.">
 </p>
 
-# Termini
-
-Termini puts Ghostty's terminal in your SwiftUI app on macOS and iOS, and keeps
-the byte stream in your own code.
+Termini puts Ghostty's terminal in your macOS and iOS apps, and keeps the byte
+stream in your own code.
 
 ```swift
 .package(url: "https://github.com/arach/Termini.git", from: "0.2.0")
@@ -16,7 +18,7 @@ Then add the `Termini` product, and `TerminiSSH` if you need SSH. See
 
 Termini wraps libghostty, the engine of the [Ghostty](https://ghostty.org)
 terminal. Ghostty parses the terminal stream and renders it with Metal, with
-true color and font ligatures. Termini puts that surface in a SwiftUI view.
+true color and font ligatures. Termini puts that surface in a view in your app.
 
 Termini runs Ghostty without a child process. Your app supplies the bytes that
 the terminal shows, and your app receives the bytes that the user types. Because
@@ -418,7 +420,7 @@ Examples/
 Tests/            XCTest suites for the libraries
 docs/             Build GhosttyKit from source
 patches/          Ghostty patches, one folder per GhosttyKit version
-scripts/          Build, install, verify and package GhosttyKit
+scripts/          Build, install, verify and package GhosttyKit; make the README banner
 vendor/           Local GhosttyKit override (ignored by git)
 project.yml       XcodeGen spec for the demo apps
 Package.swift     Products, targets and the GhosttyKit binary target
