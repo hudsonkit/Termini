@@ -3,24 +3,29 @@ import SwiftUI
 import Termini
 
 struct ContentView: View {
+    @AppStorage("demoStyle") private var style: DemoStyle = .paper
     @State private var workspace = TerminiLocalPTYWorkspace()
     @State private var didStart = false
-    @State private var terminalAppearance = TerminiTerminalAppearance(
-        theme: .demo,
-        fontSize: 13
-    )
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-
-            TerminiTerminalView(
-                controller: workspace.controller,
-                appearance: terminalAppearance
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        TerminiTerminalView(
+            controller: workspace.controller,
+            appearance: style.appearance
+        )
+        // The view's background can extend into the title-bar safe area.
+        // Clip it so the strip under the traffic lights stays the window's.
+        .clipped()
+        .padding(.top, 28)
+        // The theme background fills the window, title bar included, so the
+        // window reads as one terminal. Ghostty pads the grid inside it.
+        .background(Color(style.theme.background))
+        .ignoresSafeArea(.container, edges: .top)
+        .overlay(alignment: .bottom) {
+            if !workspace.isRunning {
+                exitNotice
+            }
         }
-        .background(Color.black)
+        .preferredColorScheme(style.theme.colorScheme == .dark ? .dark : .light)
         .task {
             guard !didStart else { return }
             didStart = true
@@ -31,51 +36,60 @@ struct ContentView: View {
         }
     }
 
-    private var header: some View {
+    /// Shown only when the shell is not running: what happened, and a way
+    /// to start it again.
+    private var exitNotice: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Local PTY Demo")
-                    .font(.headline)
-                Text(workspace.statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(exitLabel)
+                .foregroundStyle(Color(style.theme.foreground).opacity(0.7))
+                .help(workspace.lastErrorMessage ?? workspace.statusMessage)
 
-            Spacer()
-
-            if let size = workspace.terminalSize {
-                Text("\(size.columns)x\(size.rows)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+            Button("Start") {
+                workspace.start()
             }
-
-            Button(workspace.isRunning ? "Stop" : "Start") {
-                workspace.toggle()
-            }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PillButtonStyle(tint: Color(style.accent)))
         }
-        .padding(14)
-        .background(.ultraThinMaterial)
+        .font(.system(size: 11, design: .monospaced))
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .background(Color(style.theme.background), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color(style.theme.foreground).opacity(0.14)))
+        .padding(.bottom, 18)
+    }
+
+    private var exitLabel: String {
+        let shell = workspace.processSpec.executableURL.lastPathComponent
+        if case .failed = workspace.status {
+            return "\(shell) failed"
+        }
+        return workspace.lastExitCode.map { "\(shell) exited \($0)" } ?? "\(shell) stopped"
     }
 }
 
-/// Termini applies themes; it ships none. This one is sample data.
-private extension TerminiTerminalTheme {
-    static let demo = TerminiTerminalTheme(
-        id: "midnight-bloom",
-        name: "Midnight Bloom",
-        colorScheme: .dark,
-        background: .init(hex: 0x0D1321),
-        foreground: .init(hex: 0xE6EDF7),
-        cursor: .init(hex: 0xFF8A5B),
-        selectionBackground: .init(hex: 0x243B53),
-        selectionForeground: .init(hex: 0xF8FBFF),
-        ansiPalette: [
-            .init(hex: 0x172033), .init(hex: 0xFF6B6B), .init(hex: 0x8ED081), .init(hex: 0xFFD166),
-            .init(hex: 0x65AFFF), .init(hex: 0xC792EA), .init(hex: 0x63D2FF), .init(hex: 0xD8E1F0),
-            .init(hex: 0x41516E), .init(hex: 0xFF9C8F), .init(hex: 0xB5E48C), .init(hex: 0xFFE29A),
-            .init(hex: 0x90C2FF), .init(hex: 0xE0AAFF), .init(hex: 0x9BE7FF), .init(hex: 0xFFFFFF)
-        ]
-    )
+/// A small control in the theme accent, instead of a system-blue button.
+private struct PillButtonStyle: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(tint.opacity(configuration.isPressed ? 0.28 : 0.14), in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+extension Color {
+    init(_ color: TerminiTerminalColor) {
+        self.init(
+            .sRGB,
+            red: Double(color.red) / 255,
+            green: Double(color.green) / 255,
+            blue: Double(color.blue) / 255
+        )
+    }
 }
 #endif

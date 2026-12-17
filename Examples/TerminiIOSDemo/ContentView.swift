@@ -94,6 +94,9 @@ private struct TerminalPreviewCard: View {
                         fontSize: preferredFontSize(for: proxy.size)
                     )
                 )
+                // Inset the terminal on its own theme background.
+                .padding(8)
+                .background(Color(TerminiTerminalTheme.demo.background))
                 .clipShape(.rect(cornerRadius: 18))
                 .overlay {
                     RoundedRectangle(cornerRadius: 18)
@@ -338,6 +341,17 @@ private struct GuideItemLabelStyle: LabelStyle {
             configuration.title
                 .font(.subheadline)
         }
+    }
+}
+
+private extension Color {
+    init(_ color: TerminiTerminalColor) {
+        self.init(
+            .sRGB,
+            red: Double(color.red) / 255,
+            green: Double(color.green) / 255,
+            blue: Double(color.blue) / 255
+        )
     }
 }
 
