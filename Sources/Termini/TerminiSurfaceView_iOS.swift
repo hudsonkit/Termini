@@ -52,6 +52,7 @@ public struct TerminiSurfaceView: UIViewRepresentable {
 public final class SurfaceContainerView: UIView, UIKeyInput, UITextInputTraits, UIGestureRecognizerDelegate {
     private let runtime: TerminiRuntime
     private var surface: ghostty_surface_t?
+    private lazy var surfaceContext = TerminiSurfaceContext(self)
     /// Set once the surface has been created and ticked. Until then, terminal
     /// output is buffered rather than handed to `ghostty_surface_process_output`,
     /// which blocks the main thread on an un-ticked surface (the tick that drains
@@ -301,7 +302,7 @@ public final class SurfaceContainerView: UIView, UIKeyInput, UITextInputTraits, 
         guard surface == nil, let app = runtime.app else { return }
 
         var cfg = ghostty_surface_config_new()
-        cfg.userdata = Unmanaged.passUnretained(self).toOpaque()
+        cfg.userdata = Unmanaged.passUnretained(surfaceContext).toOpaque()
         cfg.platform_tag = GHOSTTY_PLATFORM_IOS
         cfg.platform = ghostty_platform_u(ios: ghostty_platform_ios_s(
             uiview: Unmanaged.passUnretained(self).toOpaque()

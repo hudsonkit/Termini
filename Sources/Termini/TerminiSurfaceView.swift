@@ -99,6 +99,7 @@ public struct TerminiSurfaceView: NSViewRepresentable {
 public final class SurfaceContainerView: NSView {
     private let runtime: TerminiRuntime
     private var surface: ghostty_surface_t?
+    private lazy var surfaceContext = TerminiSurfaceContext(self)
     private var surfaceCreationScheduled = false
     /// Set once the surface has been created and ticked. Until then, terminal
     /// output (theme escapes, early PTY bytes) is buffered rather than handed to
@@ -454,7 +455,7 @@ public final class SurfaceContainerView: NSView {
         guard surface == nil, let app = runtime.app else { return }
 
         var cfg = ghostty_surface_config_new()
-        cfg.userdata = Unmanaged.passUnretained(self).toOpaque()
+        cfg.userdata = Unmanaged.passUnretained(surfaceContext).toOpaque()
         cfg.platform_tag = GHOSTTY_PLATFORM_MACOS
         cfg.platform = ghostty_platform_u(macos: ghostty_platform_macos_s(
             nsview: Unmanaged.passUnretained(self).toOpaque()

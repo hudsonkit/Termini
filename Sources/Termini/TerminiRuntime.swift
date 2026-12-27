@@ -5,6 +5,17 @@ import UIKit
 #endif
 import GhosttyKit
 
+/// Ghostty borrows this context until ghostty_surface_free returns. Queued
+/// writes keep the context alive without extending the view's lifetime.
+@MainActor
+final class TerminiSurfaceContext {
+    private(set) weak var view: SurfaceContainerView?
+
+    init(_ view: SurfaceContainerView) {
+        self.view = view
+    }
+}
+
 /// Minimal wrapper around libghostty runtime so we can create surfaces and tick the engine.
 @MainActor
 final class TerminiRuntime: ObservableObject {
@@ -166,7 +177,7 @@ final class TerminiRuntime: ObservableObject {
         from userdata: UnsafeMutableRawPointer?
     ) -> SurfaceContainerView? {
         guard let userdata else { return nil }
-        return Unmanaged<SurfaceContainerView>.fromOpaque(userdata).takeUnretainedValue()
+        return Unmanaged<TerminiSurfaceContext>.fromOpaque(userdata).takeUnretainedValue().view
     }
 
     private static func readClipboard(
@@ -232,19 +243,18 @@ final class TerminiRuntime: ObservableObject {
         #endif
     }
 
-    private static func writeToHost(
+    nonisolated private static func writeToHost(
         _ surfaceUserdata: UnsafeMutableRawPointer?,
         _ bytes: UnsafePointer<UInt8>?,
         _ count: Int
     ) {
         guard let surfaceUserdata, let bytes, count > 0 else { return }
+        // The IO thread only borrows userdata and bytes for this callback.
+        // Capture both now and resolve the weak view on the main queue.
+        let context = Unmanaged<TerminiSurfaceContext>.fromOpaque(surfaceUserdata).takeUnretainedValue()
         let data = Data(bytes: bytes, count: count)
-        // Use GCD instead of Task { @MainActor } — lower overhead for rapid key repeat.
         DispatchQueue.main.async {
-            let view = Unmanaged<SurfaceContainerView>
-                .fromOpaque(surfaceUserdata)
-                .takeUnretainedValue()
-            view.handleTransportWrite(data)
+            context.view?.handleTransportWrite(data)
         }
     }
 
