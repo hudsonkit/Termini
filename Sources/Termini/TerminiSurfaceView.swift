@@ -319,11 +319,16 @@ public final class SurfaceContainerView: NSView {
     /// storm while the *visual* surface still tracks the window every frame
     /// (`updateSurfaceSize` already set the Ghostty grid above). The final,
     /// authoritative size is pushed in `viewDidEndLiveResize`.
-    private func scheduleWinsizeReport() {
+    private func scheduleWinsizeReport(initial: Bool = false) {
         guard pendingWinsizeReport == nil else { return }
         let work = DispatchWorkItem { [weak self] in
-            self?.pendingWinsizeReport = nil
-            self?.reportSizeIfNeeded()
+            guard let self else { return }
+            self.pendingWinsizeReport = nil
+            if initial {
+                self.finishInitialAppearance()
+            } else {
+                self.reportSizeIfNeeded()
+            }
         }
         pendingWinsizeReport = work
         DispatchQueue.main.asyncAfter(deadline: .now() + liveResizeWinsizeInterval, execute: work)
@@ -331,6 +336,8 @@ public final class SurfaceContainerView: NSView {
 
     public override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
+        // An initial report also opens the replay gate and must run.
+        guard surfaceIOReady else { return }
         // Drop any throttled push and send one authoritative final size so the
         // child ends exactly matching the settled window.
         pendingWinsizeReport?.cancel()
@@ -473,7 +480,6 @@ public final class SurfaceContainerView: NSView {
         updateSurfaceSize()
         ghostty_surface_refresh(created)
         ghostty_surface_draw(created)
-        reportSizeIfNeeded()
         scheduleDeferredSurfaceSync()
         requestActiveRenderBurst(duration: 0.75)
         scheduleInitialAppearance()
@@ -487,20 +493,31 @@ public final class SurfaceContainerView: NSView {
     /// surface's IO futex — and the `ghostty_app_tick` that would drain it also
     /// runs on the main thread, so it deadlocks. Until then `processRemoteOutput`
     /// buffers (`surfaceIOReady == false`). Here we hop to the next runloop turn,
-    /// tick the app so the surface comes up, flip the gate, apply the theme, and
+    /// tick the app so the surface comes up, apply the theme, open the gate, and
     /// flush anything that arrived in the meantime.
     private func scheduleInitialAppearance() {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.surface != nil else { return }
             self.runtime.tick()
-            self.surfaceIOReady = true
+            let original = self.currentTerminalSize()
             self.applyTerminalAppearanceIfNeeded(force: true)
-            self.flushPendingOutput()
+            // A font override can change cell metrics. Ghostty updates its
+            // parser grid asynchronously. Coalesce both startup sizes just
+            // like a live resize, keeping replay behind the same gate.
+            if self.currentTerminalSize() != original {
+                self.pendingWinsizeReport?.cancel()
+                self.pendingWinsizeReport = nil
+                self.scheduleWinsizeReport(initial: true)
+            } else {
+                self.finishInitialAppearance()
+            }
         }
     }
 
-    private func flushPendingOutput() {
-        guard surfaceIOReady, !pendingOutput.isEmpty else { return }
+    private func finishInitialAppearance() {
+        surfaceIOReady = true
+        reportSizeIfNeeded()
+        guard !pendingOutput.isEmpty else { return }
         let buffered = pendingOutput
         pendingOutput = Data()
         processRemoteOutput(buffered)
@@ -528,7 +545,8 @@ public final class SurfaceContainerView: NSView {
                 self?.window?.makeFirstResponder(nil)
             },
             currentSize: { [weak self] in
-                self?.currentTerminalSize()
+                guard let self, self.surfaceIOReady else { return nil }
+                return self.currentTerminalSize()
             },
             visibleText: { [weak self] in
                 self?.visibleTerminalText()
@@ -696,7 +714,7 @@ public final class SurfaceContainerView: NSView {
     }
 
     private func reportSizeIfNeeded() {
-        guard let size = currentTerminalSize() else { return }
+        guard surfaceIOReady, let size = currentTerminalSize() else { return }
         guard size != lastReportedSize else { return }
         lastReportedSize = size
         controller?.reportSizeChanged(size)
