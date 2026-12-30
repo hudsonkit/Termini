@@ -499,22 +499,45 @@ public final class SurfaceContainerView: NSView {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.surface != nil else { return }
             self.runtime.tick()
-            let original = self.currentTerminalSize()
             self.applyTerminalAppearanceIfNeeded(force: true)
-            // A font override can change cell metrics. Ghostty updates its
-            // parser grid asynchronously. Coalesce both startup sizes just
-            // like a live resize, keeping replay behind the same gate.
-            if self.currentTerminalSize() != original {
-                self.pendingWinsizeReport?.cancel()
-                self.pendingWinsizeReport = nil
-                self.scheduleWinsizeReport(initial: true)
-            } else {
-                self.finishInitialAppearance()
-            }
+            self.pendingWinsizeReport?.cancel()
+            self.pendingWinsizeReport = nil
+            self.finishInitialAppearance()
         }
     }
 
+    /// The surface size is the requested layout. The IO thread coalesces
+    /// resizes and can still be parsing the first tmux size query at the
+    /// previous dimensions. Read the applied grid without sending any input.
+    private func parserMatches(_ size: TerminiTerminalSize) -> Bool {
+        guard let surface, size.columns > 0, size.rows > 0 else { return false }
+        // GhosttyKit 0.2.0 resolves both points under one terminal lock.
+        // EXACT clamps to the screen. Read just the last row of the parser's
+        // viewport. Offsets count cells from the origin. Length is the
+        // distance between the first and last cells.
+        let row = ghostty_selection_s(
+            top_left: ghostty_point_s(
+                tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: 0, y: .max
+            ),
+            bottom_right: ghostty_point_s(
+                tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_BOTTOM_RIGHT, x: 0, y: 0
+            ),
+            rectangle: false
+        )
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, row, &text) else { return false }
+        defer { ghostty_surface_free_text(surface, &text) }
+        return Int(text.offset_len) + 1 == size.columns
+            && Int(text.offset_start) == (size.rows - 1) * size.columns
+    }
+
     private func finishInitialAppearance() {
+        guard let size = currentTerminalSize(), parserMatches(size) else {
+            // The timer schedules the next observation. Only a matching grid
+            // can release the first resize and the buffered output.
+            scheduleWinsizeReport(initial: true)
+            return
+        }
         surfaceIOReady = true
         reportSizeIfNeeded()
         guard !pendingOutput.isEmpty else { return }
